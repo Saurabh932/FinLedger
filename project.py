@@ -1,6 +1,6 @@
 '''
 commands to remember:
-1. can dir - cd /d D:\
+1. change dir - cd /d D:\
 2. docker compose stop postgres
 3. docker compose start postgres
 4. uv run --no-project uvicorn app.main:app --reload
