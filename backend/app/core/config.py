@@ -16,6 +16,10 @@ class Settings(BaseSettings):
         extra = "ignore",
     )
 
+    JWT_SECRET_KEY: str
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+
 ''' 
 lru_cache is a decorator that caches the results of the function it decorates.
 Which prevents us from repeatedly constructing the settings object.
