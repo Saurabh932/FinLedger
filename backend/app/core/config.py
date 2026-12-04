@@ -1,5 +1,7 @@
-from functools import lru_cache # USed to cache the results of the functions
+from functools import lru_cache  # USed to cache the results of the functions
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
 
 class Settings(BaseSettings):
     APP_NAME: str = "FinLedger"
@@ -9,21 +11,26 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
 
     DATABASE_URL: str
+    TEST_DATABASE_URL: str | None = None
 
     model_config = SettingsConfigDict(
-        env_file = ".env",
+        env_file=".env",
         env_file_encoding="utf-8",
-        extra = "ignore",
+        extra="ignore",
     )
 
     JWT_SECRET_KEY: str
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
 
-''' 
+
+"""
 lru_cache is a decorator that caches the results of the function it decorates.
 Which prevents us from repeatedly constructing the settings object.
-'''
+"""
+
+
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    # Settings values are loaded dynamically from environment variables.
+    return Settings()  # type: ignore[call-arg]
