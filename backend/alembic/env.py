@@ -1,15 +1,15 @@
 import asyncio
+import os
 from logging.config import fileConfig
 
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+import app.models  # noqa: F401 — registers models with SQLAlchemy metadata
 from alembic import context
-
 from app.core.config import get_settings
 from app.db.base import Base
-from app.models import User
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -25,6 +25,16 @@ if config.config_file_name is not None:
 # from myapp import mymodel
 # target_metadata = mymodel.Base.metadata
 target_metadata = Base.metadata
+settings = get_settings()
+
+database_url = (
+    settings.TEST_DATABASE_URL
+    if os.getenv("FINLEDGER_ENV") == "test"
+    else settings.DATABASE_URL
+)
+
+if not database_url:
+    raise RuntimeError("TEST_DATABASE_URL must be configured for test migration.")
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
@@ -44,10 +54,8 @@ def run_migrations_offline() -> None:
     script output.
 
     """
-    settings = get_settings()
-
     context.configure(
-        url=settings.DATABASE_URL,
+        url=database_url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle":"named"},
@@ -72,11 +80,8 @@ async def run_async_migrations() -> None:
     and associate a connection with the context.
 
     """
-
-    settings = get_settings()
-
     connectable = async_engine_from_config(
-        {"sqlalchemy.url": settings.DATABASE_URL},
+        {"sqlalchemy.url": database_url},
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )

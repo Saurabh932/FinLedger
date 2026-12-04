@@ -8,7 +8,7 @@ python-dotenv
 email-validator
 
 # Database and migrations
-sqlalchemy
+sqlalchemy[asyncio]
 alembic
 asyncpg
 

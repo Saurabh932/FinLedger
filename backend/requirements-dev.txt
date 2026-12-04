@@ -65,6 +65,8 @@ faker==40.54.0
     #   factory-boy
 fastapi==0.165.0
     # via -r requirements.in
+greenlet==3.5.6
+    # via sqlalchemy
 h11==0.16.0
     # via
     #   httpcore
