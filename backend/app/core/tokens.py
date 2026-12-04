@@ -29,10 +29,10 @@ def create_access_token(subject:str) -> str:
         algorithm=setting.JWT_ALGORITHM
     )
 
-    def decode_access_token(token:str) -> dict:
-        return jwt.decode(
-            token,
-            setting.JWT_SECRET_KEY,
-            algorithms=[setting.JWT_ALGORITHM],
-            options={"require": ["sub", "iat", "exp"]}
-        )
+def decode_access_token(token: str) -> dict:
+    return jwt.decode(
+        token,
+        setting.JWT_SECRET_KEY,
+        algorithms=[setting.JWT_ALGORITHM],
+        options={"require": ["sub", "iat", "exp"]}
+    )
