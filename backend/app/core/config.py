@@ -9,6 +9,10 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     DEBUG: bool = False
     API_V1_PREFIX: str = "/api/v1"
+    CORS_ORIGINS: list[str] = [
+        "http://localhost:5173",
+        "http://localhost:8081",
+    ]
 
     DATABASE_URL: str
     TEST_DATABASE_URL: str | None = None
