@@ -42,9 +42,14 @@ class AccountRepository:
 
 
     @staticmethod
-    async def get_all_by_user(session: AsyncSession, user_id: UUID) -> list[Account]:
+    async def get_all_by_user(session: AsyncSession, user_id: UUID, *, include_closed: bool = True) -> list[Account]:
+        query = select(Account).where(Account.user_id == user_id)
+
+        if not include_closed:
+            query = query.where(Account.status == "active")
+
         result = await session.execute(
-            select(Account).where(Account.user_id == user_id).order_by(Account.created_at.desc())
+            query.order_by(Account.created_at.desc())
         )
         return list(result.scalars().all())
 
