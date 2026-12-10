@@ -8,7 +8,6 @@ import { Wallet, LoaderCircle } from 'lucide-react'
 
 import { registerUser } from '../services/auth.service'
 
-// 1. Define the frontend validation rules
 const registerSchema = z.object({
   full_name: z
     .string()
@@ -27,11 +26,13 @@ const registerSchema = z.object({
     .max(128, 'Password is too long'),
 })
 
+const inputClass =
+  'w-full rounded-lg border border-[#E5E3DF] bg-white px-4 py-3 text-sm text-[#252525] placeholder:text-[#A09B95] outline-none transition focus:border-[#E85028] focus:ring-2 focus:ring-[#E85028]/10'
+
 export default function Register() {
   const [serverError, setServerError] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
 
-  // 2. Initialize form handling and validation
   const {
     register,
     handleSubmit,
@@ -46,7 +47,6 @@ export default function Register() {
     },
   })
 
-  // 3. Execute after frontend validation succeeds
   const onSubmit = async (formData) => {
     setServerError('')
     setSuccessMessage('')
@@ -69,39 +69,35 @@ export default function Register() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center px-4 py-10">
+    <main className="flex min-h-screen items-center justify-center bg-[#F4F4F2] px-4 py-10">
       <div className="w-full max-w-md">
-
-        {/* Brand */}
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-600">
-            <Wallet size={28} />
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#E85028] text-white shadow-[var(--shadow-card)]">
+            <Wallet size={27} />
           </div>
 
-          <h1 className="text-3xl font-bold tracking-tight">
+          <h1 className="text-3xl font-semibold tracking-tight text-[#252525]">
             FinLedger
           </h1>
 
-          <p className="mt-2 text-sm text-slate-400">
+          <p className="mt-2 text-sm text-[#77736F]">
             Create your financial management account
           </p>
         </div>
 
-        {/* Registration form */}
-        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-7 shadow-xl">
-
-          <h2 className="text-xl font-semibold">
+        <section className="rounded-2xl border border-[#E5E3DF] bg-white p-7 shadow-[var(--shadow-card)] sm:p-8">
+          <h2 className="text-xl font-semibold text-[#252525]">
             Create an account
           </h2>
 
-          <p className="mt-1 mb-6 text-sm text-slate-400">
+          <p className="mb-6 mt-1 text-sm text-[#77736F]">
             Enter your details to get started.
           </p>
 
           {serverError && (
             <div
               role="alert"
-              className="mb-5 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300"
+              className="mb-5 rounded-lg border border-[#B94B45]/20 bg-[#F9ECEA] p-3 text-sm text-[#B94B45]"
             >
               {serverError}
             </div>
@@ -110,17 +106,18 @@ export default function Register() {
           {successMessage && (
             <div
               role="status"
-              className="mb-5 rounded-lg border border-green-500/30 bg-green-500/10 p-3 text-sm text-green-300"
+              className="mb-5 rounded-lg border border-[#398365]/20 bg-[#EAF4EE] p-3 text-sm text-[#398365]"
             >
               {successMessage}
             </div>
           )}
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-
-            {/* Full name */}
             <div>
-              <label htmlFor="full_name" className="mb-2 block text-sm font-medium">
+              <label
+                htmlFor="full_name"
+                className="mb-2 block text-sm font-medium text-[#252525]"
+              >
                 Full name
               </label>
 
@@ -130,19 +127,21 @@ export default function Register() {
                 autoComplete="name"
                 placeholder="John Doe"
                 {...register('full_name')}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 text-sm outline-none transition focus:border-blue-500"
+                className={inputClass}
               />
 
               {errors.full_name && (
-                <p className="mt-1 text-xs text-red-400">
+                <p className="mt-1 text-xs text-[#B94B45]">
                   {errors.full_name.message}
                 </p>
               )}
             </div>
 
-            {/* Email */}
             <div>
-              <label htmlFor="email" className="mb-2 block text-sm font-medium">
+              <label
+                htmlFor="email"
+                className="mb-2 block text-sm font-medium text-[#252525]"
+              >
                 Email address
               </label>
 
@@ -152,19 +151,21 @@ export default function Register() {
                 autoComplete="email"
                 placeholder="john@example.com"
                 {...register('email')}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 text-sm outline-none transition focus:border-blue-500"
+                className={inputClass}
               />
 
               {errors.email && (
-                <p className="mt-1 text-xs text-red-400">
+                <p className="mt-1 text-xs text-[#B94B45]">
                   {errors.email.message}
                 </p>
               )}
             </div>
 
-            {/* Password */}
             <div>
-              <label htmlFor="password" className="mb-2 block text-sm font-medium">
+              <label
+                htmlFor="password"
+                className="mb-2 block text-sm font-medium text-[#252525]"
+              >
                 Password
               </label>
 
@@ -174,11 +175,11 @@ export default function Register() {
                 autoComplete="new-password"
                 placeholder="At least 8 characters"
                 {...register('password')}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 text-sm outline-none transition focus:border-blue-500"
+                className={inputClass}
               />
 
               {errors.password && (
-                <p className="mt-1 text-xs text-red-400">
+                <p className="mt-1 text-xs text-[#B94B45]">
                   {errors.password.message}
                 </p>
               )}
@@ -187,31 +188,30 @@ export default function Register() {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-3 text-sm font-semibold transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#E85028] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#914722] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isSubmitting && (
                 <LoaderCircle size={18} className="animate-spin" />
               )}
-
               {isSubmitting ? 'Creating account...' : 'Create account'}
             </button>
           </form>
 
-          <p className="mt-6 text-center text-sm text-slate-400">
+          <p className="mt-6 text-center text-sm text-[#77736F]">
             Already have an account?{' '}
             <Link
               to="/login"
-              className="font-medium text-blue-400 hover:text-blue-300"
+              className="font-semibold text-[#E85028] hover:text-[#914722]"
             >
               Sign in
             </Link>
           </p>
-        </div>
+        </section>
 
-        <p className="mt-6 text-center text-xs text-slate-500">
+        <p className="mt-6 text-center text-xs text-[#A09B95]">
           FinLedger · Secure financial management
         </p>
       </div>
-    </div>
+    </main>
   )
 }

@@ -1,37 +1,69 @@
 
 @import "tailwindcss";
 
-/* Global design defaults */
 :root {
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-  color: #f8fafc;
-  background: #020617;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+
+  /* Brand */
+  --brand-copper: #E85028;
+  --brand-copper-hover: #914722;
+  --brand-charcoal: #252525;
+
+  /* Neutrals */
+  --surface-white: #FFFFFF;
+  --surface-app: #F4F4F2;
+  --surface-warm: #EDE7DF;
+  --border-default: #E5E3DF;
+  --border-strong: #C4C9CE;
+
+  /* Text */
+  --text-primary: #252525;
+  --text-secondary: #77736F;
+  --text-muted: #A09B95;
+  --text-inverse: #FFFFFF;
+
+  /* Feedback */
+  --status-success: #398365;
+  --status-success-bg: #EAF4EE;
+  --status-danger: #B94B45;
+  --status-danger-bg: #F9ECEA;
+  --status-warning: #A97832;
+  --status-warning-bg: #F8F1E5;
+
+  /* Shape and elevation */
+  --radius-card: 16px;
+  --radius-control: 10px;
+  --shadow-card: 0 2px 12px rgba(37, 37, 37, 0.035);
+  --shadow-elevated: 0 8px 28px rgba(37, 37, 37, 0.08);
+
+  color: var(--text-primary);
+  background: var(--surface-app);
 }
 
-/* Consistent box sizing */
 *,
 *::before,
 *::after {
   box-sizing: border-box;
 }
 
-/* Base document styles */
 html {
   min-width: 320px;
   min-height: 100%;
+  scroll-behavior: smooth;
 }
 
 body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+  background: var(--surface-app);
+  color: var(--text-primary);
 }
 
-/* Consistent form typography */
 button,
 input,
 textarea,
@@ -39,14 +71,25 @@ select {
   font: inherit;
 }
 
-/* Links inherit their component styling */
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
 a {
-  /* color: inherit; */
+  color: inherit;
   text-decoration: none;
 }
 
-/* Better keyboard accessibility */
 :focus-visible {
-  outline: 2px solid #3b82f6;
+  outline: 2px solid var(--brand-copper);
   outline-offset: 3px;
+}
+
+::selection {
+  color: var(--text-inverse);
+  background: var(--brand-copper);
 }
