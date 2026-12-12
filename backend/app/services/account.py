@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
+from app.models.ledger_account import LedgerAccount
 from app.repositories.account import AccountRepository
 from app.schemas.account import AccountCreate, AccountUpdate
 
@@ -40,20 +41,42 @@ class AccountService:
 
         raise AccountNumberGenerationError("Unable to generate a unique account number")
 
-    
     @staticmethod
-    async def create_account(session: AsyncSession, user_id: UUID, account_data: AccountCreate) -> Account:
+    async def create_account(
+        session: AsyncSession,
+        user_id: UUID,
+        account_data: AccountCreate,
+    ) -> Account:
         try:
-            account_number = await AccountService._generate_account_number(session)
+            account_number = await AccountService._generate_account_number(
+                session
+            )
+
+            # 1. Create and flush the customer account.
             account = await AccountRepository.create(
                 session,
                 account_number=account_number,
                 user_id=user_id,
                 account_type=account_data.account_type,
-                account_name=account_data.account_name
+                account_name=account_data.account_name,
             )
 
+            # 2. Create its corresponding liability ledger account.
+            ledger_account = LedgerAccount(
+                code=f"CUS-{account.id.hex.upper()}",
+                name=f"Customer Liability - {account.account_number}",
+                account_type="liability",
+                account_id=account.id,
+                currency=account.currency,
+                is_system=False,
+            )
+
+            session.add(ledger_account)
+            await session.flush()
+
+            # 3. Commit both records together.
             await session.commit()
+
             await session.refresh(account)
 
             return account
