@@ -4,9 +4,7 @@ import uuid
 from decimal import Decimal
 
 import pytest
-from httpx import AsyncClient
-from sqlalchemy import func, select
-
+from app.core.config import get_settings
 from app.core.security import hash_password
 from app.core.tokens import create_access_token
 from app.models.account import Account
@@ -14,6 +12,8 @@ from app.models.journal_transaction import JournalTransaction
 from app.models.ledger_entry import LedgerEntry
 from app.models.user import User
 from app.services.ledger import LedgerService
+from httpx import AsyncClient
+from sqlalchemy import func, select
 
 
 async def create_authenticated_user(db_session):
@@ -77,19 +77,23 @@ def assert_balanced_entries(entries: list[LedgerEntry]):
     assert debits == credits
 
 
+@pytest.mark.parametrize("origin", get_settings().CORS_ORIGINS)
 @pytest.mark.asyncio
-async def test_cors_preflight_allows_idempotency_key(client: AsyncClient):
+async def test_cors_preflight_allows_idempotency_key(
+    client: AsyncClient,
+    origin: str,
+):
     response = await client.options(
         "/api/v1/transactions/deposit",
         headers={
-            "Origin": "http://localhost:5173",
+            "Origin": origin,
             "Access-Control-Request-Method": "POST",
             "Access-Control-Request-Headers": "content-type,idempotency-key",
         },
     )
 
     assert response.status_code == 200
-    assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert response.headers["access-control-allow-origin"] == origin
     assert "idempotency-key" in response.headers["access-control-allow-headers"].lower()
 
 
