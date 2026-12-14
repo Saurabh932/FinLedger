@@ -32,7 +32,7 @@ async def get_current_user(
         payload = decode_access_token(credentials.credentials)
         user_id = UUID(payload["sub"])
 
-    except jwt.InvalidTokenError, ValueError, KeyError, TypeError:
+    except (jwt.InvalidTokenError, ValueError, KeyError, TypeError):
         raise unauthorized from None
 
     user = await UserRepository.get_by_id(session, user_id)

@@ -3,6 +3,7 @@ import Register from './pages/Register'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import ProtectedRoute from './components/ProtectedRoute'
+import Transactions from './pages/Transactions'
 
 // function LoginPlaceholder() {
 //   return (
@@ -24,6 +25,7 @@ function App() {
 
       <Route element={<ProtectedRoute />}>
         <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/transactions" element={<Transactions />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />
