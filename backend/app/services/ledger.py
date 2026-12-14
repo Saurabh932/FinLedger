@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
 from app.models.journal_transaction import JournalTransaction
+from app.models.ledger_account import LedgerAccount
 from app.repositories.journal_transaction import JournalTransactionRepository
 from app.repositories.ledger_account import LedgerAccountRepository
 from app.repositories.ledger_entry import LedgerEntryRepository
@@ -61,6 +62,18 @@ class UnbalancedTransactionError(LedgerError):
 
 
 class IdempotencyConflictError(LedgerError):
+    pass
+
+
+class TransactionNotFoundError(LedgerError):
+    pass
+
+
+class TransactionAlreadyReversedError(LedgerError):
+    pass
+
+
+class TransactionNotReversibleError(LedgerError):
     pass
 
 
@@ -513,7 +526,210 @@ class LedgerService:
             await session.rollback()
             raise
 
-    
+    @staticmethod
+    async def reverse_transaction(
+        session: AsyncSession,
+        *,
+        user_id: UUID,
+        transaction_id: UUID,
+        idempotency_key: str | None = None,
+        request_fingerprint: str | None = None,
+    ) -> JournalTransaction:
+        try:
+            existing = await LedgerService._check_idempotency(
+                session,
+                user_id=user_id,
+                idempotency_key=idempotency_key,
+                request_fingerprint=request_fingerprint,
+            )
+            if existing is not None:
+                return existing
+
+            result = await session.execute(
+                select(JournalTransaction)
+                .where(
+                    JournalTransaction.id == transaction_id,
+                    JournalTransaction.created_by == user_id,
+                )
+                .with_for_update()
+            )
+            original = result.scalar_one_or_none()
+
+            if original is None:
+                raise TransactionNotFoundError("Transaction not found.")
+
+            # Recheck after obtaining the row lock so simultaneous retries
+            # with the same key return the one committed reversal.
+            existing = await LedgerService._check_idempotency(
+                session,
+                user_id=user_id,
+                idempotency_key=idempotency_key,
+                request_fingerprint=request_fingerprint,
+            )
+            if existing is not None:
+                return existing
+
+            if original.transaction_type not in {
+                "deposit",
+                "withdrawal",
+                "transfer",
+            }:
+                raise TransactionNotReversibleError(
+                    "Only posted deposit, withdrawal, and transfer "
+                    "transactions can be reversed."
+                )
+
+            reversal_result = await session.execute(
+                select(JournalTransaction.id).where(
+                    JournalTransaction.reversal_of_id == original.id
+                )
+            )
+            if reversal_result.scalar_one_or_none() is not None:
+                raise TransactionAlreadyReversedError(
+                    "Transaction has already been reversed."
+                )
+
+            original_entries = await LedgerEntryRepository.get_by_transaction(
+                session,
+                original.id,
+            )
+            await LedgerService._validate_balance(session, original.id)
+
+            ledger_account_ids = {
+                entry.ledger_account_id for entry in original_entries
+            }
+            ledger_result = await session.execute(
+                select(LedgerAccount).where(
+                    LedgerAccount.id.in_(ledger_account_ids)
+                )
+            )
+            ledger_accounts = {
+                ledger_account.id: ledger_account
+                for ledger_account in ledger_result.scalars().all()
+            }
+
+            if len(ledger_accounts) != len(ledger_account_ids):
+                raise LedgerAccountNotConfiguredError(
+                    "A transaction ledger account is unavailable."
+                )
+
+            account_ids = {
+                ledger_account.account_id
+                for ledger_account in ledger_accounts.values()
+                if ledger_account.account_id is not None
+            }
+            if not account_ids:
+                raise LedgerAccountNotConfiguredError(
+                    "Transaction has no customer ledger accounts."
+                )
+
+            account_result = await session.execute(
+                select(Account)
+                .where(Account.id.in_(account_ids))
+                .order_by(Account.id)
+                .with_for_update()
+            )
+            accounts = {
+                account.id: account
+                for account in account_result.scalars().all()
+            }
+            if len(accounts) != len(account_ids):
+                raise LedgerAccountNotConfiguredError(
+                    "A transaction customer account is unavailable."
+                )
+
+            for ledger_account in ledger_accounts.values():
+                if ledger_account.account_id is None:
+                    continue
+                account = accounts[ledger_account.account_id]
+                if account.status != "active":
+                    raise AccountInactiveError(
+                        "All customer accounts in the transaction "
+                        "must be active to reverse it."
+                    )
+                if account.currency != ledger_account.currency:
+                    raise CurrencyMismatchError(
+                        "Customer account and ledger currencies do not match."
+                    )
+
+            original_deltas = {
+                account_id: Decimal("0.00") for account_id in account_ids
+            }
+            for entry in original_entries:
+                ledger_account = ledger_accounts[entry.ledger_account_id]
+                if ledger_account.account_id is None:
+                    continue
+
+                delta = entry.amount
+                if entry.entry_type == "debit":
+                    delta = -delta
+                original_deltas[ledger_account.account_id] += delta
+
+            reversal_deltas = {
+                account_id: -delta
+                for account_id, delta in original_deltas.items()
+            }
+            if any(
+                accounts[account_id].balance + delta < 0
+                for account_id, delta in reversal_deltas.items()
+            ):
+                raise InsufficientFundsError(
+                    "Reversal would overdraw a customer account."
+                )
+
+            reversal = await JournalTransactionRepository.create(
+                session,
+                transaction_type="reversal",
+                created_by=user_id,
+                idempotency_key=idempotency_key,
+                request_fingerprint=request_fingerprint,
+                description=f"Reversal of {original.reference}",
+                reversal_of_id=original.id,
+            )
+
+            for entry in original_entries:
+                await LedgerEntryRepository.create(
+                    session,
+                    transaction_id=reversal.id,
+                    ledger_account_id=entry.ledger_account_id,
+                    entry_type=(
+                        "credit" if entry.entry_type == "debit" else "debit"
+                    ),
+                    amount=entry.amount,
+                )
+
+            for account_id, delta in reversal_deltas.items():
+                accounts[account_id].balance += delta
+
+            await LedgerService._validate_balance(session, reversal.id)
+            await session.commit()
+            await session.refresh(reversal)
+            return reversal
+
+        except IntegrityError:
+            existing = await LedgerService._recover_idempotency_race(
+                session,
+                user_id=user_id,
+                idempotency_key=idempotency_key,
+                request_fingerprint=request_fingerprint,
+            )
+            if existing is not None:
+                return existing
+
+            reversal_result = await session.execute(
+                select(JournalTransaction.id).where(
+                    JournalTransaction.reversal_of_id == transaction_id
+                )
+            )
+            if reversal_result.scalar_one_or_none() is not None:
+                raise TransactionAlreadyReversedError(
+                    "Transaction has already been reversed."
+                )
+            raise
+        except Exception:
+            await session.rollback()
+            raise
+
     @staticmethod
     async def _check_idempotency(
         session: AsyncSession,

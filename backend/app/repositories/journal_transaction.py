@@ -18,6 +18,7 @@ class JournalTransactionRepository:
         idempotency_key: str | None = None,
         request_fingerprint: str | None = None,
         description: str | None = None,
+        reversal_of_id: UUID | None = None,
     ) -> JournalTransaction:
         transaction = JournalTransaction(
             reference=str(uuid4()),
@@ -27,6 +28,7 @@ class JournalTransactionRepository:
             idempotency_key=idempotency_key,
             request_fingerprint=request_fingerprint,
             description=description,
+            reversal_of_id=reversal_of_id,
         )
 
         session.add(transaction)

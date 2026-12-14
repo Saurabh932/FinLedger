@@ -7,6 +7,7 @@ import {
     Plus,
     RefreshCw,
     Search,
+    Undo2,
     X,
 } from 'lucide-react'
 import AppLayout from '../components/layout/AppLayout'
@@ -18,6 +19,7 @@ import {
     getTransactionDetail,
     getTransactionHistory,
     getTransactionSummary,
+    reverseTransaction,
     transfer,
     withdraw,
 } from '../services/transaction.service'
@@ -68,7 +70,7 @@ function SummaryCard({ label, value, icon: Icon }) {
     )
 }
 
-function TransactionModal({ transaction, onClose }) {
+function TransactionModal({ transaction, onClose, onReverse, reversing }) {
     if (!transaction) return null
 
     return (
@@ -97,6 +99,12 @@ function TransactionModal({ transaction, onClose }) {
                         ['Status', transaction.status],
                         ['Description', transaction.description || '—'],
                         ['Date', dateTime(transaction.created_at)],
+                        ...(transaction.reversal_of_reference
+                            ? [['Reversal of', transaction.reversal_of_reference]]
+                            : []),
+                        ...(transaction.reversed_by_reference
+                            ? [['Reversed by', transaction.reversed_by_reference]]
+                            : []),
                     ].map(([label, value]) => (
                         <div key={label} className="flex justify-between gap-4 border-b border-[#F0EEEB] pb-3">
                             <span className="text-sm text-[#77736F]">{label}</span>
@@ -130,9 +138,31 @@ function TransactionModal({ transaction, onClose }) {
                     </div>
                 </div>
 
-                <button onClick={onClose} className={`${buttonClass} mt-6 w-full`}>
-                    Close
-                </button>
+                {transaction.can_reverse && (
+                    <p className="mt-5 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">
+                        Reversal posts a new immutable transaction and affects every
+                        customer account in this transaction. It is rejected if it
+                        would overdraw an account.
+                    </p>
+                )}
+                <div className="mt-6 flex gap-3">
+                    {transaction.can_reverse && (
+                        <button
+                            onClick={onReverse}
+                            disabled={reversing}
+                            className={`${buttonClass} flex-1`}
+                        >
+                            <Undo2 size={16} />
+                            {reversing ? 'Reversing...' : 'Reverse transaction'}
+                        </button>
+                    )}
+                    <button
+                        onClick={onClose}
+                        className={`${buttonClass} flex-1`}
+                    >
+                        Close
+                    </button>
+                </div>
             </div>
         </div>
     )
@@ -153,6 +183,7 @@ export default function Transactions() {
     const [selectedTransaction, setSelectedTransaction] = useState(null)
     const [loading, setLoading] = useState(true)
     const [submitting, setSubmitting] = useState(false)
+    const [reversing, setReversing] = useState(false)
     const [creatingAccount, setCreatingAccount] = useState(false)
     const [showAccountForm, setShowAccountForm] = useState(false)
     const [newAccountType, setNewAccountType] = useState('savings')
@@ -160,6 +191,7 @@ export default function Transactions() {
     const [error, setError] = useState('')
     const [success, setSuccess] = useState('')
     const idempotencyRequest = useRef(null)
+    const reversalRequest = useRef(null)
 
     const activeAccounts = accounts.filter((account) => account.status === 'active')
 
@@ -430,6 +462,59 @@ export default function Transactions() {
         }
     }
 
+    const handleReverse = async () => {
+        if (!selectedTransaction || reversing) return
+
+        const transaction = selectedTransaction
+        const confirmed = window.confirm(
+            `Reverse transaction ${transaction.reference}? This will post an immutable reversal and may affect another party's account.`,
+        )
+        if (!confirmed) return
+
+        if (reversalRequest.current?.transactionId !== transaction.id) {
+            reversalRequest.current = {
+                transactionId: transaction.id,
+                key: crypto.randomUUID(),
+            }
+        }
+
+        setError('')
+        setSuccess('')
+        setReversing(true)
+        try {
+            const reversal = await reverseTransaction(
+                transaction.id,
+                reversalRequest.current.key,
+            )
+            reversalRequest.current = null
+            setSuccess(`Reversal ${reversal.reference} was posted.`)
+            setSelectedTransaction((current) =>
+                current?.id === transaction.id
+                    ? {
+                        ...current,
+                        can_reverse: false,
+                        reversed_by_reference: reversal.reference,
+                    }
+                    : current,
+            )
+            await refreshAll(1, true)
+
+            try {
+                setSelectedTransaction(
+                    await getTransactionDetail(transaction.id),
+                )
+            } catch (refreshError) {
+                setError(
+                    `Reversal completed, but transaction details could not be refreshed: ${getApiErrorMessage(refreshError)}`,
+                )
+            }
+        } catch (err) {
+            setError(getApiErrorMessage(err))
+        } finally {
+            setReversing(false)
+        }
+    }
+
     const accountLabel = (account) =>
         `${account.account_name || account.account_type} · ${account.account_number} · ${currency(account.balance)}`
 
@@ -510,11 +595,12 @@ export default function Transactions() {
                     </div>
                 )}
 
-                <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
                     <SummaryCard label="Total transactions" value={summary?.total_transactions ?? '—'} icon={ArrowLeftRight} />
                     <SummaryCard label="Total deposits" value={currency(summary?.total_deposits)} icon={ArrowDownLeft} />
                     <SummaryCard label="Total withdrawals" value={currency(summary?.total_withdrawals)} icon={ArrowUpRight} />
                     <SummaryCard label="Total transfers" value={currency(summary?.total_transfers)} icon={RefreshCw} />
+                    <SummaryCard label="Total reversals" value={currency(summary?.total_reversals)} icon={Undo2} />
                 </section>
 
                 <section className="grid gap-6 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
@@ -679,6 +765,7 @@ export default function Transactions() {
                                 <option value="deposit">Deposits</option>
                                 <option value="withdrawal">Withdrawals</option>
                                 <option value="transfer">Transfers</option>
+                                <option value="reversal">Reversals</option>
                             </select>
                             <input
                                 type="date"
@@ -729,7 +816,9 @@ export default function Transactions() {
                                                         ? <ArrowDownLeft size={17} />
                                                         : item.transaction_type === 'withdrawal'
                                                             ? <ArrowUpRight size={17} />
-                                                            : <ArrowLeftRight size={17} />}
+                                                            : item.transaction_type === 'reversal'
+                                                                ? <Undo2 size={17} />
+                                                                : <ArrowLeftRight size={17} />}
                                                 </div>
                                                 <div className="min-w-0">
                                                     <p className="truncate text-sm font-medium capitalize text-[#252525]">
@@ -791,6 +880,8 @@ export default function Transactions() {
             <TransactionModal
                 transaction={selectedTransaction}
                 onClose={() => setSelectedTransaction(null)}
+                onReverse={handleReverse}
+                reversing={reversing}
             />
         </AppLayout>
     )

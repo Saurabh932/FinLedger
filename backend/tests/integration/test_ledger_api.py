@@ -383,6 +383,309 @@ async def test_repeated_idempotency_key_does_not_duplicate_deposit(
 
 
 @pytest.mark.asyncio
+async def test_deposit_reversal_posts_opposite_entries_and_preserves_original(
+    client: AsyncClient,
+    db_session,
+):
+    _, headers = await create_authenticated_user(db_session)
+    account_id = await create_account(client, headers)
+
+    deposit_response = await client.post(
+        "/api/v1/transactions/deposit",
+        headers=headers,
+        json={"account_id": account_id, "amount": "400.00"},
+    )
+    assert deposit_response.status_code == 201
+    original_id = deposit_response.json()["id"]
+    original_entries = await get_transaction_entries(db_session, original_id)
+
+    reversal_response = await client.post(
+        f"/api/v1/transactions/{original_id}/reverse",
+        headers={**headers, "Idempotency-Key": "reverse-deposit-001"},
+    )
+
+    assert reversal_response.status_code == 201, reversal_response.text
+    reversal_data = reversal_response.json()
+    assert reversal_data["transaction_type"] == "reversal"
+    assert reversal_data["reversal_of_id"] == original_id
+    reversal_entries = await get_transaction_entries(
+        db_session,
+        reversal_data["id"],
+    )
+    assert {
+        (entry.ledger_account_id, entry.entry_type, entry.amount)
+        for entry in reversal_entries
+    } == {
+        (
+            entry.ledger_account_id,
+            "credit" if entry.entry_type == "debit" else "debit",
+            entry.amount,
+        )
+        for entry in original_entries
+    }
+    assert_balanced_entries(reversal_entries)
+    assert (await get_account(db_session, account_id)).balance == Decimal("0.00")
+    assert len(await get_transaction_entries(db_session, original_id)) == 2
+
+    detail_response = await client.get(
+        f"/api/v1/transactions/{original_id}",
+        headers=headers,
+    )
+    assert detail_response.status_code == 200
+    assert detail_response.json()["can_reverse"] is False
+    assert detail_response.json()["reversed_by_reference"] == reversal_data["reference"]
+    reversal_detail = await client.get(
+        f"/api/v1/transactions/{reversal_data['id']}",
+        headers=headers,
+    )
+    assert reversal_detail.status_code == 200
+    assert (
+        reversal_detail.json()["reversal_of_reference"]
+        == deposit_response.json()["reference"]
+    )
+    reversal_history = await client.get(
+        "/api/v1/transactions/history",
+        headers=headers,
+        params={"transaction_type": "reversal"},
+    )
+    assert reversal_history.status_code == 200
+    assert [item["id"] for item in reversal_history.json()["items"]] == [
+        reversal_data["id"]
+    ]
+    summary = await client.get(
+        "/api/v1/transactions/summary",
+        headers=headers,
+    )
+    assert summary.status_code == 200
+    assert summary.json()["total_transactions"] == 2
+    assert Decimal(summary.json()["total_reversals"]) == Decimal("400.00")
+
+
+@pytest.mark.asyncio
+async def test_withdrawal_reversal_restores_customer_balance(
+    client: AsyncClient,
+    db_session,
+):
+    _, headers = await create_authenticated_user(db_session)
+    account_id = await create_account(client, headers)
+
+    deposit_response = await client.post(
+        "/api/v1/transactions/deposit",
+        headers=headers,
+        json={"account_id": account_id, "amount": "500.00"},
+    )
+    withdrawal_response = await client.post(
+        "/api/v1/transactions/withdrawal",
+        headers=headers,
+        json={"account_id": account_id, "amount": "125.00"},
+    )
+    assert deposit_response.status_code == 201
+    assert withdrawal_response.status_code == 201
+
+    reversal_response = await client.post(
+        f"/api/v1/transactions/{withdrawal_response.json()['id']}/reverse",
+        headers=headers,
+    )
+
+    assert reversal_response.status_code == 201, reversal_response.text
+    assert (await get_account(db_session, account_id)).balance == Decimal("500.00")
+
+
+@pytest.mark.asyncio
+async def test_transfer_reversal_restores_both_parties_balances(
+    client: AsyncClient,
+    db_session,
+):
+    _, sender_headers = await create_authenticated_user(db_session)
+    _, recipient_headers = await create_authenticated_user(db_session)
+    source_id = await create_account(client, sender_headers)
+    destination_id = await create_account(client, recipient_headers)
+
+    deposit_response = await client.post(
+        "/api/v1/transactions/deposit",
+        headers=sender_headers,
+        json={"account_id": source_id, "amount": "300.00"},
+    )
+    transfer_response = await client.post(
+        "/api/v1/transactions/transfer",
+        headers=sender_headers,
+        json={
+            "source_account_id": source_id,
+            "destination_account_id": destination_id,
+            "amount": "100.00",
+        },
+    )
+    assert deposit_response.status_code == 201
+    assert transfer_response.status_code == 201
+
+    reversal_response = await client.post(
+        f"/api/v1/transactions/{transfer_response.json()['id']}/reverse",
+        headers=sender_headers,
+    )
+
+    assert reversal_response.status_code == 201, reversal_response.text
+    assert (await get_account(db_session, source_id)).balance == Decimal("300.00")
+    assert (await get_account(db_session, destination_id)).balance == Decimal("0.00")
+    recipient_detail = await client.get(
+        f"/api/v1/transactions/{reversal_response.json()['id']}",
+        headers=recipient_headers,
+    )
+    assert recipient_detail.status_code == 200
+    assert recipient_detail.json()["can_reverse"] is False
+
+
+@pytest.mark.asyncio
+async def test_reversal_rejects_overdraft_without_partial_writes(
+    client: AsyncClient,
+    db_session,
+):
+    _, headers = await create_authenticated_user(db_session)
+    account_id = await create_account(client, headers)
+
+    deposit_response = await client.post(
+        "/api/v1/transactions/deposit",
+        headers=headers,
+        json={"account_id": account_id, "amount": "500.00"},
+    )
+    withdrawal_response = await client.post(
+        "/api/v1/transactions/withdrawal",
+        headers=headers,
+        json={"account_id": account_id, "amount": "450.00"},
+    )
+    assert deposit_response.status_code == 201
+    assert withdrawal_response.status_code == 201
+
+    response = await client.post(
+        f"/api/v1/transactions/{deposit_response.json()['id']}/reverse",
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+    assert "overdraw" in response.json()["detail"].lower()
+    assert (await get_account(db_session, account_id)).balance == Decimal("50.00")
+    result = await db_session.execute(
+        select(func.count())
+        .select_from(JournalTransaction)
+        .where(JournalTransaction.transaction_type == "reversal")
+    )
+    assert result.scalar_one() == 0
+
+
+@pytest.mark.asyncio
+async def test_reversal_is_idempotent_and_original_can_only_be_reversed_once(
+    client: AsyncClient,
+    db_session,
+):
+    _, headers = await create_authenticated_user(db_session)
+    account_id = await create_account(client, headers)
+    deposit_response = await client.post(
+        "/api/v1/transactions/deposit",
+        headers=headers,
+        json={"account_id": account_id, "amount": "200.00"},
+    )
+    assert deposit_response.status_code == 201
+    transaction_id = deposit_response.json()["id"]
+
+    request_headers = {
+        **headers,
+        "Idempotency-Key": "reverse-idempotent-001",
+    }
+    first = await client.post(
+        f"/api/v1/transactions/{transaction_id}/reverse",
+        headers=request_headers,
+    )
+    retry = await client.post(
+        f"/api/v1/transactions/{transaction_id}/reverse",
+        headers=request_headers,
+    )
+    different_key = await client.post(
+        f"/api/v1/transactions/{transaction_id}/reverse",
+        headers={**headers, "Idempotency-Key": "reverse-idempotent-002"},
+    )
+
+    assert first.status_code == 201, first.text
+    assert retry.status_code == 201, retry.text
+    assert retry.json()["id"] == first.json()["id"]
+    assert different_key.status_code == 409
+    result = await db_session.execute(
+        select(func.count())
+        .select_from(JournalTransaction)
+        .where(JournalTransaction.reversal_of_id == transaction_id)
+    )
+    assert result.scalar_one() == 1
+
+
+@pytest.mark.asyncio
+async def test_only_original_creator_can_reverse_transaction(
+    client: AsyncClient,
+    db_session,
+):
+    _, owner_headers = await create_authenticated_user(db_session)
+    _, another_user_headers = await create_authenticated_user(db_session)
+    account_id = await create_account(client, owner_headers)
+    deposit_response = await client.post(
+        "/api/v1/transactions/deposit",
+        headers=owner_headers,
+        json={"account_id": account_id, "amount": "200.00"},
+    )
+    assert deposit_response.status_code == 201
+
+    response = await client.post(
+        f"/api/v1/transactions/{deposit_response.json()['id']}/reverse",
+        headers=another_user_headers,
+    )
+
+    assert response.status_code == 404
+    assert (await get_account(db_session, account_id)).balance == Decimal("200.00")
+
+
+@pytest.mark.asyncio
+async def test_concurrent_reversals_create_one_posting(
+    concurrent_client: AsyncClient,
+    concurrent_session_factory,
+):
+    async with concurrent_session_factory() as session:
+        user, headers = await create_authenticated_user(session)
+        await session.commit()
+
+    account_id = await create_account(concurrent_client, headers)
+    deposit_response = await concurrent_client.post(
+        "/api/v1/transactions/deposit",
+        headers=headers,
+        json={"account_id": account_id, "amount": "250.00"},
+    )
+    assert deposit_response.status_code == 201
+    transaction_id = deposit_response.json()["id"]
+
+    async def reverse(key: str):
+        return await concurrent_client.post(
+            f"/api/v1/transactions/{transaction_id}/reverse",
+            headers={**headers, "Idempotency-Key": key},
+        )
+
+    first, second = await asyncio.gather(
+        reverse("concurrent-reversal-001"),
+        reverse("concurrent-reversal-002"),
+    )
+
+    assert sorted([first.status_code, second.status_code]) == [201, 409]
+    async with concurrent_session_factory() as session:
+        account = await session.get(Account, uuid.UUID(account_id))
+        assert account is not None
+        assert account.balance == Decimal("0.00")
+
+        result = await session.execute(
+            select(func.count())
+            .select_from(JournalTransaction)
+            .where(
+                JournalTransaction.created_by == user.id,
+                JournalTransaction.transaction_type == "reversal",
+            )
+        )
+        assert result.scalar_one() == 1
+
+
+@pytest.mark.asyncio
 async def test_repeated_idempotency_key_does_not_duplicate_withdrawal(
     client: AsyncClient,
     db_session,

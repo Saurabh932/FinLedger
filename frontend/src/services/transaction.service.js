@@ -34,6 +34,15 @@ export const transfer = async (payload, idempotencyKey) => {
     return response.data
 }
 
+export const reverseTransaction = async (transactionId, idempotencyKey) => {
+    const response = await api.post(
+        `/transactions/${transactionId}/reverse`,
+        null,
+        { headers: { 'Idempotency-Key': idempotencyKey } },
+    )
+    return response.data
+}
+
 export const getTransactionHistory = async (params = {}) => {
     const response = await api.get('/transactions/history', { params })
     return response.data
