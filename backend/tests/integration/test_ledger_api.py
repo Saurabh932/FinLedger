@@ -78,6 +78,22 @@ def assert_balanced_entries(entries: list[LedgerEntry]):
 
 
 @pytest.mark.asyncio
+async def test_cors_preflight_allows_idempotency_key(client: AsyncClient):
+    response = await client.options(
+        "/api/v1/transactions/deposit",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,idempotency-key",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert "idempotency-key" in response.headers["access-control-allow-headers"].lower()
+
+
+@pytest.mark.asyncio
 async def test_deposit_creates_balanced_journal_entries(
     client: AsyncClient,
     db_session,
@@ -771,6 +787,67 @@ async def test_transaction_detail_returns_transaction_and_entries(
     assert Decimal(data["amount"]) == Decimal("750.00")
     assert len(data["entries"]) == 1
     assert data["entries"][0]["account_id"] == account_id
+
+
+@pytest.mark.asyncio
+async def test_transaction_detail_shows_withdrawal_and_transfer_entries(
+    client: AsyncClient,
+    db_session,
+):
+    _, headers = await create_authenticated_user(db_session)
+    source_account_id = await create_account(client, headers)
+    destination_account_id = await create_account(client, headers)
+
+    deposit_response = await client.post(
+        "/api/v1/transactions/deposit",
+        headers=headers,
+        json={"account_id": source_account_id, "amount": "1000.00"},
+    )
+    assert deposit_response.status_code == 201
+
+    withdrawal_response = await client.post(
+        "/api/v1/transactions/withdrawal",
+        headers=headers,
+        json={"account_id": source_account_id, "amount": "150.00"},
+    )
+    assert withdrawal_response.status_code == 201
+
+    transfer_response = await client.post(
+        "/api/v1/transactions/transfer",
+        headers=headers,
+        json={
+            "source_account_id": source_account_id,
+            "destination_account_id": destination_account_id,
+            "amount": "250.00",
+        },
+    )
+    assert transfer_response.status_code == 201
+
+    withdrawal_detail = await client.get(
+        f"/api/v1/transactions/{withdrawal_response.json()['id']}",
+        headers=headers,
+    )
+    assert withdrawal_detail.status_code == 200
+    withdrawal_data = withdrawal_detail.json()
+    assert Decimal(withdrawal_data["amount"]) == Decimal("150.00")
+    assert len(withdrawal_data["entries"]) == 1
+    assert withdrawal_data["entries"][0]["account_id"] == source_account_id
+    assert withdrawal_data["entries"][0]["entry_type"] == "debit"
+
+    transfer_detail = await client.get(
+        f"/api/v1/transactions/{transfer_response.json()['id']}",
+        headers=headers,
+    )
+    assert transfer_detail.status_code == 200
+    transfer_data = transfer_detail.json()
+    assert Decimal(transfer_data["amount"]) == Decimal("250.00")
+    assert {
+        entry["account_id"]: entry["entry_type"]
+        for entry in transfer_data["entries"]
+    } == {
+        source_account_id: "debit",
+        destination_account_id: "credit",
+    }
 
 
 @pytest.mark.asyncio

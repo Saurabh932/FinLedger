@@ -5,7 +5,7 @@ import { LayoutDashboard, Wallet, ArrowLeftRight, Landmark } from 'lucide-react'
 const navigation = [
   { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
   { label: 'Accounts', path: '/accounts', icon: Wallet, disabled: true },
-  { label: 'Transactions', path: '/transactions', icon: ArrowLeftRight, disabled: true },
+  { label: 'Transactions', path: '/transactions', icon: ArrowLeftRight },
 ]
 
 export default function Sidebar() {

@@ -4,9 +4,12 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.security import hash_password
 from app.core.tokens import create_access_token
 from app.models.user import User
+
+settings = get_settings()
 
 
 def registration_payload() -> dict:
@@ -101,6 +104,72 @@ async def test_login_returns_access_token(client: AsyncClient):
     assert data["token_type"] == "bearer"
     assert data["user"]["email"] == payload["email"]
     assert "hashed_password" not in data["user"]
+
+
+@pytest.mark.asyncio
+async def test_refresh_rotates_session_and_logout_clears_cookies(
+    client: AsyncClient,
+):
+    payload = registration_payload()
+    await client.post("/api/v1/auth/register", json=payload)
+
+    login_response = await client.post(
+        "/api/v1/auth/login",
+        json={"email": payload["email"], "password": payload["password"]},
+    )
+    refresh_token = login_response.cookies.get(settings.REFRESH_COOKIE_NAME)
+    csrf_token = login_response.cookies.get(settings.CSRF_COOKIE_NAME)
+
+    assert login_response.status_code == 200
+    assert refresh_token
+    assert csrf_token
+
+    login_cookies = login_response.headers.get_list("set-cookie")
+    assert any(
+        cookie.startswith(f"{settings.REFRESH_COOKIE_NAME}=")
+        and f"Path={settings.REFRESH_COOKIE_PATH}" in cookie
+        for cookie in login_cookies
+    )
+    assert any(
+        cookie.startswith(f"{settings.CSRF_COOKIE_NAME}=") and "Path=/;" in cookie
+        for cookie in login_cookies
+    )
+
+    refresh_response = await client.post(
+        "/api/v1/auth/refresh",
+        headers={settings.CSRF_HEADER_NAME: csrf_token},
+    )
+
+    assert refresh_response.status_code == 200
+    assert refresh_response.json()["access_token"]
+    replacement_token = refresh_response.cookies.get(settings.REFRESH_COOKIE_NAME)
+    assert replacement_token
+    assert replacement_token != refresh_token
+
+    logout_response = await client.post(
+        "/api/v1/auth/logout",
+        headers={settings.CSRF_HEADER_NAME: csrf_token},
+    )
+
+    assert logout_response.status_code == 204
+    logout_cookies = logout_response.headers.get_list("set-cookie")
+    assert any(
+        cookie.startswith(f"{settings.REFRESH_COOKIE_NAME}=")
+        and f"Path={settings.REFRESH_COOKIE_PATH}" in cookie
+        for cookie in logout_cookies
+    )
+    assert any(
+        cookie.startswith(f"{settings.CSRF_COOKIE_NAME}=") and "Path=/;" in cookie
+        for cookie in logout_cookies
+    )
+
+
+@pytest.mark.asyncio
+async def test_refresh_rejects_missing_csrf_token(client: AsyncClient):
+    response = await client.post("/api/v1/auth/refresh")
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "CSRF validation failed"
 
 
 @pytest.mark.asyncio
