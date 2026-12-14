@@ -166,6 +166,7 @@ class TransactionHistoryRepository:
             "total_deposits": Decimal("0.00"),
             "total_withdrawals": Decimal("0.00"),
             "total_transfers": Decimal("0.00"),
+            "total_reversals": Decimal("0.00"),
         }
 
         for transaction_type, count, amount in result.all():
@@ -184,6 +185,7 @@ class TransactionHistoryRepository:
         JournalTransaction,
         Decimal,
         list[tuple[LedgerEntry, Account]],
+        str | None,
     ] | None:
         amount_expression = TransactionHistoryRepository._transaction_amount()
 
@@ -219,4 +221,23 @@ class TransactionHistoryRepository:
 
         entries_result = await session.execute(entries_query)
 
-        return transaction, amount, list(entries_result.all())
+        if transaction.reversal_of_id is not None:
+            related_query = select(JournalTransaction.reference).where(
+                JournalTransaction.id == transaction.reversal_of_id
+            )
+        else:
+            related_query = select(JournalTransaction.reference).where(
+                JournalTransaction.reversal_of_id == transaction.id
+            )
+
+        related_result = await session.execute(related_query)
+
+        return (
+            transaction,
+            amount,
+            [
+                (entry, account)
+                for entry, account in entries_result.all()
+            ],
+            related_result.scalar_one_or_none(),
+        )

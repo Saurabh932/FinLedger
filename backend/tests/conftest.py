@@ -12,6 +12,19 @@ settings = get_settings()
 
 async def reset_test_data(engine) -> None:
     async with engine.connect() as connection:
+        await connection.execute(
+            text(
+                "DELETE FROM ledger_entries WHERE transaction_id IN "
+                "(SELECT id FROM journal_transactions "
+                "WHERE reversal_of_id IS NOT NULL)"
+            )
+        )
+        await connection.execute(
+            text(
+                "DELETE FROM journal_transactions "
+                "WHERE reversal_of_id IS NOT NULL"
+            )
+        )
         await connection.execute(text("DELETE FROM ledger_entries"))
         await connection.execute(text("DELETE FROM journal_transactions"))
         await connection.execute(text("DELETE FROM ledger_accounts WHERE is_system = false"))

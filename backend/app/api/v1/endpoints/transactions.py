@@ -36,6 +36,9 @@ from app.services.ledger import (
     LedgerService,
     SameAccountTransferError,
     SystemAccountNotConfiguredError,
+    TransactionAlreadyReversedError,
+    TransactionNotFoundError,
+    TransactionNotReversibleError,
     UnbalancedTransactionError,
 )
 
@@ -70,7 +73,7 @@ def handle_ledger_error(exc: LedgerError) -> NoReturn:
             detail=str(exc),
         ) from exc
 
-    if isinstance(exc, AccountNotFoundError):
+    if isinstance(exc, (AccountNotFoundError, TransactionNotFoundError)):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
@@ -78,7 +81,12 @@ def handle_ledger_error(exc: LedgerError) -> NoReturn:
 
     if isinstance(
         exc,
-        (AccountInactiveError, InsufficientFundsError),
+        (
+            AccountInactiveError,
+            InsufficientFundsError,
+            TransactionAlreadyReversedError,
+            TransactionNotReversibleError,
+        ),
     ):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -193,12 +201,43 @@ async def transfer(
         handle_ledger_error(exc)
 
 
+@router.post(
+    "/{transaction_id}/reverse",
+    response_model=TransactionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def reverse_transaction(
+    transaction_id: uuid.UUID,
+    db: DbSession,
+    current_user: CurrentUser,
+    idempotency_key: Annotated[
+        str | None,
+        Header(alias="Idempotency-Key", min_length=1, max_length=64),
+    ] = None,
+) -> JournalTransaction:
+    request_fingerprint = hashlib.sha256(
+        f"reverse:{transaction_id}".encode()
+    ).hexdigest()
+    try:
+        return await LedgerService.reverse_transaction(
+            db,
+            user_id=current_user.id,
+            transaction_id=transaction_id,
+            idempotency_key=idempotency_key,
+            request_fingerprint=request_fingerprint,
+        )
+    except LedgerError as exc:
+        handle_ledger_error(exc)
+
+
 @router.get("/history", response_model=TransactionHistoryResponse)
 async def get_transaction_history(
     db: DbSession,
     current_user: CurrentUser,
     account_id: uuid.UUID | None = None,
-    transaction_type: Literal["deposit", "withdrawal", "transfer"] | None = None,
+    transaction_type: Literal[
+        "deposit", "withdrawal", "transfer", "reversal"
+    ] | None = None,
     search: str | None = Query(default=None, max_length=100),
     min_amount: Annotated[Decimal | None, Query(gt=0)] = None,
     max_amount: Annotated[Decimal | None, Query(gt=0)] = None,
@@ -251,6 +290,7 @@ async def get_transaction_history(
             status=transaction.status,
             description=transaction.description,
             created_at=transaction.created_at,
+            reversal_of_id=transaction.reversal_of_id,
             amount=amount,
         )
         for transaction, amount in rows
@@ -302,7 +342,7 @@ async def get_transaction_detail(
     if result is None:
         raise HTTPException(status_code=404, detail="Transaction not found")
 
-    transaction, amount, entries = result
+    transaction, amount, entries, related_reference = result
 
     return TransactionDetailResponse(
         id=transaction.id,
@@ -312,6 +352,22 @@ async def get_transaction_detail(
         description=transaction.description,
         created_at=transaction.created_at,
         amount=amount,
+        reversal_of_reference=(
+            related_reference
+            if transaction.reversal_of_id is not None
+            else None
+        ),
+        reversed_by_reference=(
+            related_reference
+            if transaction.reversal_of_id is None
+            else None
+        ),
+        can_reverse=(
+            transaction.created_by == current_user.id
+            and transaction.transaction_type
+            in {"deposit", "withdrawal", "transfer"}
+            and related_reference is None
+        ),
         entries=[
             TransactionEntryDetail(
                 account_id=account.id,

@@ -21,7 +21,7 @@ class JournalTransaction(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "transaction_type IN ('deposit', 'withdrawal', 'transfer')",
+            "transaction_type IN ('deposit', 'withdrawal', 'transfer', 'reversal')",
             name="ck_journal_transactions_type"
         ),
         CheckConstraint(
@@ -42,7 +42,7 @@ class JournalTransaction(Base):
         String(36), unique=True, nullable=False
     )
     transaction_type: Mapped[
-        Literal["deposit", "withdrawal", "transfer"]
+        Literal["deposit", "withdrawal", "transfer", "reversal"]
     ] = mapped_column(String(20), nullable=False)
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="posted", server_default="posted"
@@ -54,6 +54,12 @@ class JournalTransaction(Base):
 
     request_fingerprint: Mapped[str | None] = mapped_column(
         String(64), nullable=True
+    )
+    reversal_of_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("journal_transactions.id", ondelete="RESTRICT"),
+        unique=True,
+        nullable=True,
     )
     created_by: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),

@@ -31,10 +31,13 @@ class TransactionResponse(BaseModel):
 
     id: uuid.UUID
     reference: str
-    transaction_type: Literal["deposit", "withdrawal", "transfer"]
+    transaction_type: Literal[
+        "deposit", "withdrawal", "transfer", "reversal"
+    ]
     status: str
     description: str | None
     created_at: datetime
+    reversal_of_id: uuid.UUID | None = None
 
 
 class TransactionHistoryItem(TransactionResponse):
@@ -54,6 +57,7 @@ class TransactionSummaryResponse(BaseModel):
     total_deposits: Decimal
     total_withdrawals: Decimal
     total_transfers: Decimal
+    total_reversals: Decimal
 
 
 class TransactionEntryDetail(BaseModel):
@@ -67,3 +71,6 @@ class TransactionEntryDetail(BaseModel):
 class TransactionDetailResponse(TransactionResponse):
     amount: Decimal
     entries: list[TransactionEntryDetail]
+    reversal_of_reference: str | None = None
+    reversed_by_reference: str | None = None
+    can_reverse: bool = False
