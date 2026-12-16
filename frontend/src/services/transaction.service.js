@@ -1,9 +1,9 @@
 
 import api from '../lib/api'
 
-export const getAccounts = async () => {
+export const getAccounts = async (includeClosed = false) => {
     const response = await api.get('/accounts', {
-        params: { include_closed: false },
+        params: { include_closed: includeClosed },
     })
     return response.data
 }

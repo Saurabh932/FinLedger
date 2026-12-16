@@ -23,6 +23,7 @@ import {
     transfer,
     withdraw,
 } from '../services/transaction.service'
+import { useSearchParams } from 'react-router-dom'
 
 const initialForm = {
     account_id: '',
@@ -41,6 +42,9 @@ const currency = (value) => {
     const formattedWhole = BigInt(whole).toLocaleString('en-IN')
     return `${sign}₹${formattedWhole}.${fraction.padEnd(2, '0').slice(0, 2)}`
 }
+
+const analyticsDateStart = (value) => `${value}T00:00:00+05:30`
+const analyticsDateEnd = (value) => `${value}T23:59:59.999999+05:30`
 
 const dateTime = (value) =>
     new Date(value).toLocaleString('en-IN', {
@@ -169,6 +173,7 @@ function TransactionModal({ transaction, onClose, onReverse, reversing }) {
 }
 
 export default function Transactions() {
+    const [searchParams] = useSearchParams()
     const [accounts, setAccounts] = useState([])
     const [form, setForm] = useState(initialForm)
     const [operation, setOperation] = useState('deposit')
@@ -176,9 +181,19 @@ export default function Transactions() {
     const [summary, setSummary] = useState(null)
     const [page, setPage] = useState(1)
     const [totalPages, setTotalPages] = useState(1)
-    const [transactionType, setTransactionType] = useState('')
-    const [dateFrom, setDateFrom] = useState('')
-    const [dateTo, setDateTo] = useState('')
+    const [accountId, setAccountId] = useState(() => searchParams.get('account_id') || '')
+    const [transactionType, setTransactionType] = useState(() => {
+        const value = searchParams.get('transaction_type')
+        return ['deposit', 'withdrawal', 'transfer', 'reversal'].includes(value) ? value : ''
+    })
+    const [dateFrom, setDateFrom] = useState(() => {
+        const value = searchParams.get('date_from')
+        return /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? value : ''
+    })
+    const [dateTo, setDateTo] = useState(() => {
+        const value = searchParams.get('date_to')
+        return /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? value : ''
+    })
     const [search, setSearch] = useState('')
     const [selectedTransaction, setSelectedTransaction] = useState(null)
     const [loading, setLoading] = useState(true)
@@ -195,26 +210,28 @@ export default function Transactions() {
 
     const activeAccounts = accounts.filter((account) => account.status === 'active')
 
-    const loadAccounts = useCallback(() => getAccounts(), [])
+    const loadAccounts = useCallback(() => getAccounts(true), [])
 
     const loadData = useCallback(async (requestedPage = page) => {
         const params = {
             page: requestedPage,
             page_size: 10,
+            ...(accountId && { account_id: accountId }),
             ...(transactionType && { transaction_type: transactionType }),
-            ...(dateFrom && { date_from: `${dateFrom}T00:00:00` }),
-            ...(dateTo && { date_to: `${dateTo}T23:59:59` }),
+            ...(dateFrom && { date_from: analyticsDateStart(dateFrom) }),
+            ...(dateTo && { date_to: analyticsDateEnd(dateTo) }),
             ...(search.trim() && { search: search.trim() }),
         }
 
         return Promise.all([
             getTransactionHistory(params),
             getTransactionSummary({
-                ...(dateFrom && { date_from: `${dateFrom}T00:00:00` }),
-                ...(dateTo && { date_to: `${dateTo}T23:59:59` }),
+                ...(accountId && { account_id: accountId }),
+                ...(dateFrom && { date_from: analyticsDateStart(dateFrom) }),
+                ...(dateTo && { date_to: analyticsDateEnd(dateTo) }),
             }),
         ])
-    }, [page, transactionType, dateFrom, dateTo, search])
+    }, [accountId, page, transactionType, dateFrom, dateTo, search])
 
     const applyData = useCallback(([historyData, summaryData]) => {
         setHistory(historyData.items || [])
@@ -233,14 +250,16 @@ export default function Transactions() {
             const historyParams = {
                 page: requestedPage,
                 page_size: 10,
+                ...(accountId && { account_id: accountId }),
                 ...(transactionType && { transaction_type: transactionType }),
-                ...(dateFrom && { date_from: `${dateFrom}T00:00:00` }),
-                ...(dateTo && { date_to: `${dateTo}T23:59:59` }),
+                ...(dateFrom && { date_from: analyticsDateStart(dateFrom) }),
+                ...(dateTo && { date_to: analyticsDateEnd(dateTo) }),
                 ...(search.trim() && { search: search.trim() }),
             }
             const summaryParams = {
-                ...(dateFrom && { date_from: `${dateFrom}T00:00:00` }),
-                ...(dateTo && { date_to: `${dateTo}T23:59:59` }),
+                ...(accountId && { account_id: accountId }),
+                ...(dateFrom && { date_from: analyticsDateStart(dateFrom) }),
+                ...(dateTo && { date_to: analyticsDateEnd(dateTo) }),
             }
             const [historyResult, summaryResult] = await Promise.allSettled([
                 getTransactionHistory(historyParams),
@@ -265,7 +284,7 @@ export default function Transactions() {
         } finally {
             setLoading(false)
         }
-    }, [dateFrom, dateTo, page, search, transactionType])
+    }, [accountId, dateFrom, dateTo, page, search, transactionType])
 
     const refreshAll = async (requestedPage = page, transactionCompleted = false) => {
         setError('')
@@ -751,6 +770,24 @@ export default function Transactions() {
                                     className={`${inputClass} mt-0 pl-9`}
                                 />
                             </div>
+                            <select
+                                aria-label="Filter by account"
+                                value={accountId}
+                                onChange={(event) => {
+                                    setLoading(true)
+                                    setError('')
+                                    setAccountId(event.target.value)
+                                    setPage(1)
+                                }}
+                                className={inputClass}
+                            >
+                                <option value="">All accounts</option>
+                                {accounts.map((account) => (
+                                    <option key={account.id} value={account.id}>
+                                        {account.account_name || account.account_type} · {account.account_number}
+                                    </option>
+                                ))}
+                            </select>
                             <select
                                 value={transactionType}
                                 onChange={(event) => {

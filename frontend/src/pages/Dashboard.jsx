@@ -2,6 +2,7 @@
 import { Wallet, ShieldCheck, UserRound, Mail } from 'lucide-react'
 import { useAuth } from '../context/useAuth'
 import AppLayout from '../components/layout/AppLayout'
+import AnalyticsSnapshot from '../components/analytics/AnalyticsSnapshot'
 
 export default function Dashboard() {
   const { user } = useAuth()
@@ -54,6 +55,8 @@ export default function Dashboard() {
             </p>
           </div>
         </section>
+
+        <AnalyticsSnapshot />
 
         <section className="rounded-2xl border border-[#E5E3DF] bg-white p-6 shadow-[var(--shadow-card)]">
           <div className="border-b border-[#E5E3DF] pb-5">
