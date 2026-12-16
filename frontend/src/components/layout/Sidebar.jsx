@@ -6,6 +6,7 @@ import {
   ArrowLeftRight,
   Landmark,
   ChartNoAxesCombined,
+  Sparkles,
 } from 'lucide-react'
 
 const navigation = [
@@ -13,6 +14,7 @@ const navigation = [
   { label: 'Accounts', path: '/accounts', icon: Wallet },
   { label: 'Transactions', path: '/transactions', icon: ArrowLeftRight },
   { label: 'Analytics', path: '/analytics', icon: ChartNoAxesCombined },
+  { label: 'AI Assistant', path: '/assistant', icon: Sparkles },
 ]
 
 export default function Sidebar() {

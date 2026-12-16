@@ -9,6 +9,7 @@ import Accounts from './pages/Accounts'
 import AccountDetails from './pages/AccountDetails'
 
 const Analytics = lazy(() => import('./pages/Analytics'))
+const Assistant = lazy(() => import('./pages/Assistant'))
 
 // function LoginPlaceholder() {
 //   return (
@@ -47,6 +48,20 @@ function App() {
         />
         <Route path="/accounts" element={<Accounts />} />
         <Route path="/accounts/:accountId" element={<AccountDetails />} />
+        <Route
+          path="/assistant"
+          element={
+            <Suspense
+              fallback={
+                <div role="status" className="p-8 text-sm text-[#77736F]">
+                  Loading assistant...
+                </div>
+              }
+            >
+              <Assistant />
+            </Suspense>
+          }
+        />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />
