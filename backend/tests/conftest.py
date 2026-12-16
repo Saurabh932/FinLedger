@@ -28,6 +28,7 @@ async def reset_test_data(engine) -> None:
         await connection.execute(text("DELETE FROM ledger_entries"))
         await connection.execute(text("DELETE FROM journal_transactions"))
         await connection.execute(text("DELETE FROM ledger_accounts WHERE is_system = false"))
+        await connection.execute(text("DELETE FROM statement_export_jobs"))
         await connection.execute(text("DELETE FROM accounts"))
         await connection.execute(text("DELETE FROM refresh_sessions"))
         await connection.execute(text("DELETE FROM users"))

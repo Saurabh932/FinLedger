@@ -41,3 +41,38 @@ export const downloadAccountStatement = async (accountId, params = {}) => {
     )
     return response.data
 }
+
+export const createStatementExport = async (
+    accountId,
+    payload,
+    idempotencyKey,
+) => {
+    const response = await api.post(
+        `/accounts/${accountId}/statement-exports`,
+        payload,
+        { headers: { 'Idempotency-Key': idempotencyKey } },
+    )
+    return response.data
+}
+
+export const getStatementExports = async (accountId) => {
+    const response = await api.get(
+        `/accounts/${accountId}/statement-exports`,
+    )
+    return response.data
+}
+
+export const getStatementExport = async (accountId, jobId) => {
+    const response = await api.get(
+        `/accounts/${accountId}/statement-exports/${jobId}`,
+    )
+    return response.data
+}
+
+export const downloadStatementExport = async (accountId, jobId) => {
+    const response = await api.get(
+        `/accounts/${accountId}/statement-exports/${jobId}/download`,
+        { responseType: 'blob' },
+    )
+    return response.data
+}

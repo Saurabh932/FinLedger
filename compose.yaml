@@ -46,12 +46,21 @@ services:
       DEBUG: ${DEBUG}
       API_V1_PREFIX: ${API_V1_PREFIX}
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/1}
+      ANALYTICS_CACHE_TTL_SECONDS: ${ANALYTICS_CACHE_TTL_SECONDS:-60}
+      STATEMENT_EXPORT_DIR: /data/statement-exports
+      STATEMENT_EXPORT_RETENTION_DAYS: ${STATEMENT_EXPORT_RETENTION_DAYS:-7}
+      STATEMENT_EXPORT_MAX_ATTEMPTS: ${STATEMENT_EXPORT_MAX_ATTEMPTS:-4}
+      METRICS_BEARER_TOKEN: ${METRICS_BEARER_TOKEN:-}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
       JWT_ALGORITHM: ${JWT_ALGORITHM}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES}
       CORS_ORIGINS: ${CORS_ORIGINS}
     ports:
       - "8000:8000"
+    volumes:
+      - finledger_statement_exports:/data/statement-exports
     depends_on:
       postgres:
         condition: service_healthy
@@ -62,11 +71,70 @@ services:
         - CMD
         - python
         - -c
-        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=3)"
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready', timeout=4)"
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 15s
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: finledger-worker
+    restart: unless-stopped
+    command: ["celery", "-A", "app.celery_app.celery_app", "worker", "--loglevel=INFO", "--concurrency=2"]
+    environment:
+      APP_NAME: ${APP_NAME}
+      APP_VERSION: ${APP_VERSION}
+      ENVIRONMENT: ${ENVIRONMENT}
+      DEBUG: ${DEBUG}
+      API_V1_PREFIX: ${API_V1_PREFIX}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/1}
+      STATEMENT_EXPORT_DIR: /data/statement-exports
+      STATEMENT_EXPORT_RETENTION_DAYS: ${STATEMENT_EXPORT_RETENTION_DAYS:-7}
+      STATEMENT_EXPORT_MAX_ATTEMPTS: ${STATEMENT_EXPORT_MAX_ATTEMPTS:-4}
+      METRICS_BEARER_TOKEN: ${METRICS_BEARER_TOKEN:-}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      JWT_ALGORITHM: ${JWT_ALGORITHM}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES}
+    volumes:
+      - finledger_statement_exports:/data/statement-exports
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  scheduler:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: finledger-scheduler
+    restart: unless-stopped
+    command: ["celery", "-A", "app.celery_app.celery_app", "beat", "--loglevel=INFO"]
+    environment:
+      APP_NAME: ${APP_NAME}
+      APP_VERSION: ${APP_VERSION}
+      ENVIRONMENT: ${ENVIRONMENT}
+      DEBUG: ${DEBUG}
+      API_V1_PREFIX: ${API_V1_PREFIX}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/1}
+      STATEMENT_EXPORT_DIR: /data/statement-exports
+      STATEMENT_EXPORT_RETENTION_DAYS: ${STATEMENT_EXPORT_RETENTION_DAYS:-7}
+      STATEMENT_EXPORT_MAX_ATTEMPTS: ${STATEMENT_EXPORT_MAX_ATTEMPTS:-4}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      JWT_ALGORITHM: ${JWT_ALGORITHM}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
   frontend:
     build:
@@ -88,3 +156,5 @@ volumes:
     name: finledger_finledger_postgres_data
 
   finledger_redis_data:
+
+  finledger_statement_exports:

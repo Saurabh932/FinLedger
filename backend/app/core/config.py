@@ -2,6 +2,7 @@ from functools import lru_cache  # USed to cache the results of the functions
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -20,6 +21,19 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str
     TEST_DATABASE_URL: str | None = None
+    REDIS_URL: str = "redis://localhost:6379/0"
+    CELERY_BROKER_URL: str = "redis://localhost:6379/1"
+    ANALYTICS_CACHE_TTL_SECONDS: int = Field(default=60, gt=0, le=3600)
+    REDIS_SOCKET_TIMEOUT_SECONDS: float = Field(default=1.0, gt=0, le=10)
+    STATEMENT_EXPORT_DIR: Path = BACKEND_DIR / "statement_exports"
+    STATEMENT_EXPORT_RETENTION_DAYS: int = Field(default=7, gt=0, le=30)
+    STATEMENT_EXPORT_MAX_ATTEMPTS: int = Field(default=4, gt=0, le=10)
+    METRICS_BEARER_TOKEN: str | None = Field(default=None, min_length=32)
+
+    @field_validator("METRICS_BEARER_TOKEN", mode="before")
+    @classmethod
+    def normalize_empty_metrics_token(cls, value: str | None) -> str | None:
+        return None if value == "" else value
 
     model_config = SettingsConfigDict(
         env_file=BACKEND_DIR / ".env",

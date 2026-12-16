@@ -4,8 +4,10 @@ from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cache import AnalyticsCache
 from app.repositories.analytics import AnalyticsRepository
 from app.schemas.analytics import (
     AnalyticsChanges,
@@ -81,6 +83,7 @@ class AnalyticsService:
         date_from: date | None,
         date_to: date | None,
         interval: Literal["week", "month"],
+        redis: Redis | None = None,
     ) -> AnalyticsResponse:
         if account_id is not None:
             await AccountService.get_account(session, user_id, account_id)
@@ -94,6 +97,17 @@ class AnalyticsService:
 
         if date_from > date_to:
             raise ValueError("date_from cannot be later than date_to")
+
+        cached_response = await AnalyticsCache.get(
+            redis,
+            user_id=user_id,
+            account_id=account_id,
+            date_from=date_from.isoformat(),
+            date_to=date_to.isoformat(),
+            interval=interval,
+        )
+        if cached_response is not None:
+            return cached_response
 
         period_days = (date_to - date_from).days + 1
         previous_date_to = date_from - timedelta(days=1)
@@ -255,7 +269,7 @@ class AnalyticsService:
             AnalyticsLargestTransaction.model_validate(row)
             for row in largest_rows
         ]
-        return AnalyticsResponse(
+        response = AnalyticsResponse(
             date_from=date_from,
             date_to=date_to,
             previous_date_from=previous_date_from,
@@ -274,3 +288,13 @@ class AnalyticsService:
             ),
             largest_transactions=largest_transactions,
         )
+        await AnalyticsCache.set(
+            redis,
+            user_id=user_id,
+            account_id=account_id,
+            date_from=date_from.isoformat(),
+            date_to=date_to.isoformat(),
+            interval=interval,
+            response=response,
+        )
+        return response

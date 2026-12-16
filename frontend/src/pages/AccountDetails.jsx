@@ -5,9 +5,12 @@ import { getApiErrorMessage } from '../lib/api-error'
 import { isZeroMoney } from '../lib/money'
 import {
     closeAccount,
-    downloadAccountStatement,
+    createStatementExport,
+    downloadStatementExport,
     getAccount,
     getAccountActivity,
+    getStatementExport,
+    getStatementExports,
     updateAccount,
 } from '../services/account.service'
 
@@ -23,6 +26,12 @@ export default function AccountDetails() {
     const [reason, setReason] = useState('')
     const [dateFrom, setDateFrom] = useState('')
     const [dateTo, setDateTo] = useState('')
+    const [statementRequest, setStatementRequest] = useState(null)
+    const [statementJobs, setStatementJobs] = useState([])
+    const [loadedStatementAccountId, setLoadedStatementAccountId] = useState(null)
+    const [activeStatementJob, setActiveStatementJob] = useState(null)
+    const [statementLoading, setStatementLoading] = useState(false)
+    const [statementError, setStatementError] = useState('')
     const [loading, setLoading] = useState(true)
     const [saving, setSaving] = useState(false)
     const [error, setError] = useState('')
@@ -71,6 +80,75 @@ export default function AccountDetails() {
         }
     }, [accountId, page])
 
+    useEffect(() => {
+        let cancelled = false
+
+        getStatementExports(accountId)
+            .then((data) => {
+                if (cancelled) return
+                const jobs = data.items || []
+                setStatementError('')
+                setStatementJobs(jobs)
+                setLoadedStatementAccountId(accountId)
+                setActiveStatementJob(
+                    jobs.find((job) =>
+                        ['queued', 'processing'].includes(job.status),
+                    ) || null,
+                )
+            })
+            .catch((err) => {
+                if (!cancelled) {
+                    setLoadedStatementAccountId(accountId)
+                    setStatementError(getApiErrorMessage(err))
+                }
+            })
+
+        return () => {
+            cancelled = true
+        }
+    }, [accountId])
+
+    useEffect(() => {
+        if (
+            !activeStatementJob
+            || activeStatementJob.account_id !== accountId
+            || !['queued', 'processing'].includes(activeStatementJob.status)
+        ) {
+            return undefined
+        }
+
+        let cancelled = false
+        let timer
+        const poll = async () => {
+            try {
+                const updated = await getStatementExport(
+                    accountId,
+                    activeStatementJob.id,
+                )
+                if (cancelled) return
+                setStatementError('')
+                setActiveStatementJob(updated)
+                setStatementJobs((jobs) => [
+                    updated,
+                    ...jobs.filter((job) => job.id !== updated.id),
+                ])
+                if (['queued', 'processing'].includes(updated.status)) {
+                    timer = window.setTimeout(poll, 2000)
+                }
+            } catch (err) {
+                if (cancelled) return
+                setStatementError(getApiErrorMessage(err))
+                timer = window.setTimeout(poll, 5000)
+            }
+        }
+        timer = window.setTimeout(poll, 1500)
+
+        return () => {
+            cancelled = true
+            window.clearTimeout(timer)
+        }
+    }, [accountId, activeStatementJob])
+
     const saveName = async (event) => {
         event.preventDefault()
         setSaving(true)
@@ -114,13 +192,46 @@ export default function AccountDetails() {
     }
 
     const exportPdf = async () => {
-        setSaving(true)
-        setError('')
+        setStatementLoading(true)
+        setStatementError('')
+        const requestMatchesCurrentForm = (
+            statementRequest
+            && statementRequest.accountId === accountId
+            && statementRequest.dateFrom === dateFrom
+            && statementRequest.dateTo === dateTo
+        )
+        const requestKey = requestMatchesCurrentForm
+            ? statementRequest.key
+            : window.crypto.randomUUID()
+        setStatementRequest({
+            accountId,
+            dateFrom,
+            dateTo,
+            key: requestKey,
+        })
         try {
-            const blob = await downloadAccountStatement(accountId, {
+            const job = await createStatementExport(accountId, {
                 ...(dateFrom && { date_from: dateFrom }),
                 ...(dateTo && { date_to: dateTo }),
-            })
+            }, requestKey)
+            setStatementRequest(null)
+            setActiveStatementJob(job)
+            setStatementJobs((jobs) => [
+                job,
+                ...jobs.filter((item) => item.id !== job.id),
+            ])
+        } catch (err) {
+            setStatementError(getApiErrorMessage(err))
+        } finally {
+            setStatementLoading(false)
+        }
+
+    }
+
+    const downloadExport = async (job) => {
+        setStatementError('')
+        try {
+            const blob = await downloadStatementExport(accountId, job.id)
             const url = URL.createObjectURL(blob)
             const anchor = document.createElement('a')
             anchor.href = url
@@ -130,11 +241,14 @@ export default function AccountDetails() {
             anchor.remove()
             window.setTimeout(() => URL.revokeObjectURL(url), 1000)
         } catch (err) {
-            setError(getApiErrorMessage(err))
-        } finally {
-            setSaving(false)
+            setStatementError(getApiErrorMessage(err))
         }
     }
+
+    const statementJobPending = statementJobs.some((job) =>
+        job.account_id === accountId
+        && ['queued', 'processing'].includes(job.status),
+    )
 
     if (!account || account.id !== accountId) {
         if (loading || !error) {
@@ -262,14 +376,48 @@ export default function AccountDetails() {
                 </section>
 
                 <section className="rounded-2xl border bg-white p-6">
-                    <h2 className="text-lg font-semibold">Download statement</h2>
+                    <h2 className="text-lg font-semibold">Generate statement</h2>
+                    <p className="mt-1 text-sm text-[#77736F]">
+                        Statement PDFs are generated in the background and kept for seven days.
+                    </p>
                     <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                        <label>From date<input type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} className="mt-2 w-full rounded-xl border p-3" /></label>
-                        <label>To date<input type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} className="mt-2 w-full rounded-xl border p-3" /></label>
+                        <label>From date<input type="date" value={dateFrom} onChange={(event) => { setStatementRequest(null); setDateFrom(event.target.value) }} className="mt-2 w-full rounded-xl border p-3" /></label>
+                        <label>To date<input type="date" value={dateTo} onChange={(event) => { setStatementRequest(null); setDateTo(event.target.value) }} className="mt-2 w-full rounded-xl border p-3" /></label>
                     </div>
-                    <button disabled={saving || (dateFrom && dateTo && dateFrom > dateTo)} onClick={exportPdf} className="mt-4 rounded-xl bg-[#E85028] px-4 py-3 text-white disabled:opacity-50">
-                        {saving ? 'Preparing…' : 'Download PDF'}
+                    {statementError && <p role="alert" className="mt-3 text-sm text-red-700">{statementError}</p>}
+                    <button disabled={statementLoading || statementJobPending || (dateFrom && dateTo && dateFrom > dateTo)} onClick={exportPdf} className="mt-4 rounded-xl bg-[#E85028] px-4 py-3 text-white disabled:opacity-50">
+                        {statementLoading || statementJobPending ? 'Preparing…' : 'Generate PDF'}
                     </button>
+                    <div className="mt-5 space-y-3">
+                        {loadedStatementAccountId === accountId
+                            && statementJobs.every((job) => job.account_id !== accountId)
+                            && !statementError && (
+                            <p className="text-sm text-[#77736F]">No statement exports yet.</p>
+                        )}
+                        {statementJobs.filter((job) => job.account_id === accountId).map((job) => (
+                            <div key={job.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gray-50 p-4">
+                                <div>
+                                    <p className="font-medium capitalize">{job.status}</p>
+                                    <p className="text-xs text-[#77736F]">
+                                        {job.date_from || 'Account opening'} – {job.date_to || 'Today'}
+                                    </p>
+                                    {job.failure_code && (
+                                        <p role="alert" className="text-xs text-red-700">
+                                            Export failed ({job.failure_code}).
+                                        </p>
+                                    )}
+                                </div>
+                                {job.status === 'completed' && (
+                                    <button
+                                        onClick={() => downloadExport(job)}
+                                        className="rounded-xl border px-4 py-2"
+                                    >
+                                        Download PDF
+                                    </button>
+                                )}
+                            </div>
+                        ))}
+                    </div>
                 </section>
             </div>
         </AppLayout>
