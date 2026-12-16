@@ -81,24 +81,15 @@ The frontend remains JavaScript, not TypeScript.
                     Financial                           trends
                     Insights                            
 
-  8                 Redis Caching     Completed         Faster selected
-                                                        reads without
-                                                        compromising
-                                                        correctness
+  8                 Caching, Jobs &   Completed         Faster analytics,
+                    Observability                       asynchronous exports,
+                                                        operational visibility
 
-  9                 Celery Background Completed        Reliable
-                    Processing                          asynchronous and
-                                                        scheduled jobs
-
-  10                Monitoring &      Completed        Diagnose health,
-                    Observability                       latency, failures,
-                                                        and jobs
-
-  11                AI Financial      Planned           Natural-language
+  9                 AI Financial      Completed locally Private, read-only
                     Assistant                           answers grounded in
                                                         user data
 
-  12                Production        Planned           Secure, deployable,
+  10                Production        Planned           Secure, deployable,
                     Readiness                           documented
                                                         application
   -------------------------------------------------------------------------
@@ -450,9 +441,8 @@ drill-down links, calculation documentation and tests.
 
 ## Feature 8 --- Redis Caching
 
-**Status:** Completed locally on
-`Feature-8/caching-background-jobs-observability`; this branch combines
-Features 8, 9, and 10 for one review.
+**Status:** Completed and merged to `main` in PR #18. This PR combined
+caching, background jobs, and observability.
 
 **Implemented:** Versioned, user- and query-scoped analytics cache keys;
 Decimal-safe serialization; bounded TTL; invalidation after successful
@@ -488,10 +478,10 @@ performance measurements are documented.
 **Deliverables:** Redis configuration/service, key conventions, selected
 endpoint integration, tests, performance comparison.
 
-## Feature 9 --- Celery Background Processing
+## Feature 8 component --- Celery Background Processing
 
-**Status:** Completed locally with Features 8 and 10 on
-`Feature-8/caching-background-jobs-observability`.
+**Status:** Completed and merged in PR #18 with the other Feature 8
+components.
 
 **Implemented:** Durable PostgreSQL statement-export jobs with
 idempotent submission and scoped status/list/download APIs; Celery
@@ -526,10 +516,10 @@ corrupt API/database state. - Job execution is traceable.
 **Deliverables:** Celery app/worker, task modules, durable status
 API/model if needed, Compose worker service, tests and runbook.
 
-## Feature 10 --- Monitoring & Observability
+## Feature 8 component --- Monitoring & Observability
 
-**Status:** Completed locally with Features 8 and 9 on
-`Feature-8/caching-background-jobs-observability`.
+**Status:** Completed and merged in PR #18 with the other Feature 8
+components.
 
 **Implemented:** Request IDs and structured logs, sanitized validation
 and internal-error responses, liveness and dependency readiness checks,
@@ -563,7 +553,7 @@ Monitoring endpoints are not publicly exposed without protection.
 metrics, dashboards as selected, worker monitoring, troubleshooting
 runbook.
 
-### Feature 8–10 verification
+### Feature 8 verification
 
 - Backend: 149 tests passed; total coverage 90.63% (90% minimum).
 - Ruff and Mypy passed; Mypy reported no issues in 59 source files.
@@ -580,59 +570,85 @@ runbook.
   median versus 14.45 ms cached median (55.9% lower). This is an
   indicative result from an empty synthetic user on the isolated test DB,
   not a production benchmark.
-- These Feature 8 changes are not committed, pushed, or merged.
-- GitHub Actions CI has not been run; these are local verification results.
+- Feature 8 was merged to `main` in PR #18. The local results above
+  document additional checks.
 
-## Feature 11 --- AI Financial Assistant
+## Feature 9 --- AI Financial Assistant
 
-**Status:** Planned. Model/provider, retrieval approach, privacy
-boundaries, and exact supported questions remain open.
+**Status:** Implementation completed locally on
+`Feature-9/ai-financial-assistant`; live browser/API verification remains
+pending because the local Docker engine was unavailable during verification.
+
+**Implementation decision:** Use the Apache-2.0 SmolLM2-135M-Instruct
+model through Transformers.js in a browser worker. After authentication, the
+browser starts the one-time model download in the background so it can be
+ready before the Assistant page is opened. Inference and financial context
+remain in the browser; no hosted inference API or API key is used.
 
 **Purpose:** Let a user ask natural-language questions about their own
 FinLedger activity, with answers grounded in authorized application
 data.
 
-**Example questions:** - "Summarize my spending this month." - "How much
-did I deposit this quarter?" - "Show my largest withdrawals." - "Why is
-this month's outflow higher than last month?" - "Summarize this
-account's activity." - "What changed after this transaction was
-reversed?"
+**Supported question types:** Summarize activity for a selected date
+range/account, compare money-in/out/net movement with the previous
+period, and summarize transfer volume or transaction-type totals.
 
-**Behaviour and architecture:** - Authenticate user before retrieving
-personal data. - Use deterministic application queries/tools for
-balances, totals, and transaction facts. - Do not ask the LLM to
-calculate authoritative balances. - Enforce user/account authorization
-outside the model. - Distinguish retrieved facts from generated
-explanations. - State when data is missing or ambiguous. - Treat
-transaction descriptions and retrieved text as untrusted input. -
-Provide references to date range/account/transactions where practical.
+**Behaviour and architecture:** - Authenticate the user through the
+existing API before retrieving personal data. - Reuse the authorized
+analytics endpoint for monetary facts. - Do not ask the LLM to calculate
+authoritative balances. - Pass only aggregate totals and transaction-type
+counts to the model; exclude transaction descriptions and identifiers. -
+Display exact verified figures separately from generated text. - State
+when data is missing or ambiguous.
 
-**Safety boundaries:** - Read-only by default. - No deposit, withdrawal,
-transfer, or reversal tools. - No guaranteed investment returns or
-claims of licensed financial advice. - No external transmission of
-sensitive financial data without an explicit privacy/provider
-decision. - Apply rate limits, input/output validation, and
-prompt-injection defenses. - Log safely without storing unnecessary
-sensitive prompts/data.
+**Safety boundaries:** - Read-only; no deposit, withdrawal, transfer, or
+reversal tools. - No guaranteed returns or licensed financial advice. -
+Financial data and questions stay in the browser; only public model
+weights are downloaded. - Cap question and output lengths. - Do not
+store prompts or generated answers.
 
-**Evaluation:** - Representative questions with expected grounded
-answers. - User-isolation tests. - Missing/ambiguous data tests. -
-Prompt injection in transaction descriptions. - Verify no prohibited
-financial write tools are callable. - Measure factual correctness,
-retrieval accuracy, refusal behaviour, latency, and cost.
+**Evaluation:** - Verify only authorized analytics are used. - Test
+aggregate-only prompts, exact Decimal formatting, empty data, and
+deterministic fallback. - Confirm no transaction descriptions enter
+model context and no financial write tools are available. - Verify
+model-load failure is clearly shown.
 
-**Acceptance criteria:** - Monetary facts come from authorized data. -
-Cross-user data cannot be exposed. - Unsupported questions are handled
-honestly. - Assistant cannot perform financial writes. - Prompt
-injection cannot override authorization. - Evaluation reaches a
-threshold agreed before release. - Privacy and provider data handling
-are documented.
+**Acceptance criteria:** - Monetary facts come from the authenticated
+analytics API and remain visible as verified figures. - Account
+authorization is enforced by the existing API. - The assistant cannot
+perform financial writes. - Model failure falls back to a deterministic
+summary. - The UI explains local inference and model download. - No
+financial context is sent to Hugging Face.
 
 **Deliverables:** Assistant API/UI, authorized query/tool layer,
 prompt/output policies, evaluation set/harness, privacy and limitation
 documentation.
 
-## Feature 12 --- Production Readiness
+### Feature 9 verification
+
+- The assistant screen, protected route, navigation entry, aggregate-only
+  prompt builder, local browser worker, deterministic fallback, and verified
+  figures panel are implemented. It reuses `GET /api/v1/analytics/overview`;
+  no financial write route, backend AI endpoint, or database migration was
+  introduced.
+- The prompt contains only selected-period aggregate totals and transaction
+  type counts. Transaction descriptions, references, identifiers, and largest
+  transaction records are excluded. Questions are capped at 500 characters;
+  generated output is capped at 1,200 characters.
+- Model preparation begins after login or session restoration. If a user opens
+  the Assistant before the browser cache is ready, the page shows download
+  progress and an automatically rotating feature-tip carousel. Completed
+  summaries are scrolled into view automatically.
+- Frontend verification on 16 December 2026: `npm.cmd test` passed (16 tests),
+  `npm.cmd run lint` passed, and `npm.cmd run build` passed. Tests cover
+  aggregate-only context, blank/overlong questions, Decimal-safe verified
+  fallback formatting, and empty activity.
+- A live browser/API walkthrough, including the first Hugging Face model
+  download, was not run: the Docker engine was inaccessible in this
+  environment. The UI visibly falls back to the deterministic verified
+  summary when local model loading or inference fails.
+
+## Feature 10 --- Production Readiness
 
 **Status:** Planned.
 
@@ -820,16 +836,14 @@ A feature is complete only when all applicable conditions are met:
 Latest state verified on 16 December 2026:
 
 -   Repository: `D:\Switch-Resume-Projects\FinLedger`
--   Branch: `Feature-8/caching-background-jobs-observability`.
--   Features 5–7 are present in the merged `main` history.
--   Feature 8–10 implementation is local and uncommitted; no push, PR,
-    or merge has been performed.
--   Test database Alembic current and heads: `2482b924aa4c` (single
-    head); `alembic check` reports no pending operations.
--   Verification results are recorded in the Feature 8–10 section above.
+-   Branch: `Feature-9/ai-financial-assistant`, created from merged `main`.
+-   Features 5–8 are merged to `main`; Feature 9 implementation is complete
+    locally and awaits a live browser/API verification.
+-   No database migration is planned for the local browser model approach.
+-   Frontend tests, lint, and production build passed for Feature 9. Docker
+    access was unavailable for the live browser/API/model-download walkthrough.
 
-The next step is user review and, if accepted, commit/push/PR. Do not
-start Feature 11 until this combined feature is accepted.
+The next step after Feature 9 acceptance is Feature 10 Production Readiness.
 
 ------------------------------------------------------------------------
 
@@ -868,12 +882,13 @@ start Feature 11 until this combined feature is accepted.
   Cache authority         PostgreSQL remains source Implemented
                           of truth                  
 
-  AI financial actions    Read-only by default; no  Feature 11 principle
+  AI financial actions    Read-only by default; no  Feature 9 principle
                           money-movement tools      
 
-  Deployment target       To select in Feature 12   Open
+  Deployment target       To select in Feature 10   Open
 
-  AI provider/model       To select in Feature 11   Open
+  AI provider/model       SmolLM2-135M-Instruct,    Confirmed
+                          local browser inference
 
   Analytics definitions   Currency-separated totals, Implemented
                           transfers separate, reversals

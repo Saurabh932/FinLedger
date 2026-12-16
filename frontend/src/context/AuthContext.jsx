@@ -7,6 +7,7 @@ import {
     logoutUser,
     refreshSession,
 } from '../services/auth.service'
+import { preloadLocalAssistantModel } from '../services/assistant-model'
 import AuthContext from './auth-context'
 
 export function AuthProvider({ children }) {
@@ -62,6 +63,14 @@ export function AuthProvider({ children }) {
             )
         }
     }, [])
+
+    useEffect(() => {
+        if (user) {
+            // Start the one-time browser download after authentication so it is
+            // usually ready before the user opens the Assistant page.
+            preloadLocalAssistantModel().catch(() => {})
+        }
+    }, [user])
 
     const login = useCallback(async (credentials) => {
         const data = await loginUser(credentials)
