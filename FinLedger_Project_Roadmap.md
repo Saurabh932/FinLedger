@@ -1,6 +1,6 @@
 # FinLedger --- Detailed Project Roadmap
 
-**Last updated:** 15 December 2026\
+**Last updated:** 16 December 2026\
 **Document type:** Living product and engineering specification\
 **Repository:** `D:\Switch-Resume-Projects\FinLedger`
 
@@ -42,8 +42,9 @@ Alembic, Pydantic, JWT, Pytest, HTTPX, pytest-asyncio, Ruff, Mypy.
 CSS v4, React Router 7, TanStack Query, Axios, React Hook Form, Zod,
 Recharts, Lucide.
 
-**Infrastructure:** Docker, Docker Compose, GitHub Actions CI/CD, Nginx.
-Redis is Feature 8; Celery is Feature 9.
+**Infrastructure:** Docker, Docker Compose, GitHub Actions CI/CD, Nginx,
+Redis, and Celery. Redis caching, background statement exports, and
+observability are delivered together in Feature 8.
 
 Keep the established stack unless a real requirement justifies a change.
 The frontend remains JavaScript, not TypeScript.
@@ -59,40 +60,37 @@ The frontend remains JavaScript, not TypeScript.
   2                 Authentication    Completed         Login and protected
                                                         resources
 
-  3                 Account           Backend complete; Users manage their
-                    Management        frontend status   own accounts
-                                      to verify         
+  3                 Account           Completed         Users manage their
+                    Management                          own accounts
 
-  4                 Double-Entry      Backend           Correct deposits,
-                    Ledger &          implemented and   withdrawals,
-                    Transactions      verified;         transfers
-                                      frontend tracked  
-                                      separately        
+  4                 Double-Entry      Completed         Correct deposits,
+                    Ledger &                            withdrawals,
+                    Transactions                        transfers
 
-  5                 Ledger            Next / In         Database-enforced
-                    Reliability &     progress          integrity and
+  5                 Ledger            Completed         Database-enforced
+                    Reliability &                       integrity and
                     Reversals                           compensating
                                                         reversals
 
-  6                 Account           Planned           Dedicated account
+  6                 Account           Completed         Dedicated account
                     Management                          UI, details,
                     Enhancements                        closure workflow
 
-  7                 Spending          Planned           Accurate financial
+  7                 Spending          Completed         Accurate financial
                     Analytics &                         summaries and
                     Financial                           trends
                     Insights                            
 
-  8                 Redis Caching     Planned           Faster selected
+  8                 Redis Caching     Completed         Faster selected
                                                         reads without
                                                         compromising
                                                         correctness
 
-  9                 Celery Background Planned           Reliable
+  9                 Celery Background Completed        Reliable
                     Processing                          asynchronous and
                                                         scheduled jobs
 
-  10                Monitoring &      Planned           Diagnose health,
+  10                Monitoring &      Completed        Diagnose health,
                     Observability                       latency, failures,
                                                         and jobs
 
@@ -270,8 +268,7 @@ integration/concurrency tests.
 
 ## Feature 5 --- Ledger Reliability & Reversals
 
-**Status:** Next feature. Current branch:
-`Feature-5/ledger-reliability-and-reversals`.
+**Status:** Completed and merged to `main`.
 
 **Purpose:** Enforce critical ledger rules in PostgreSQL, make posted
 financial history immutable, and correct posted transactions through
@@ -355,12 +352,12 @@ idempotent. - Authorization is checked against the original transaction
 and involved accounts. - History/detail clearly show original and
 reversal relationship.
 
-**Open decisions before implementation:** - Who may reverse: creator
-only, or any authorized participant? - What happens if a transfer
-account is now closed? - How should insufficient available balance be
-handled when reversing a prior credit? - Is a reason mandatory? - Is
-reversal immediate, or is approval required? - Exact API response and
-history representation.
+**Implemented decisions:** Only the original transaction creator may
+reverse it. All customer accounts involved must still be active, and a
+reversal is rejected atomically if it would make an account balance
+negative. Reversals are immediate, do not require a separate reason, and
+use an idempotency key. The API and history expose the original/reversal
+relationship.
 
 **Tests:** - Reverse deposit, withdrawal, and transfer. - Original
 remains unchanged. - Reversal exactly offsets original entries. -
@@ -383,7 +380,7 @@ and documentation of ledger invariants.
 
 ## Feature 6 --- Account Management Enhancements
 
-**Status:** Planned.
+**Status:** Completed and merged to `main`.
 
 **Purpose:** Deliver a dedicated account-management experience with
 account details and a safe closure workflow, building on the existing
@@ -403,10 +400,10 @@ actions. - Handle loading, empty, validation, success, and error
 states. - Add account-scoped activity API only if existing API cannot
 safely support the UI.
 
-**Open decisions:** Whether account name remains editable; whether
-closure reason is mandatory; whether closure can be reversed; whether
-statements/export are included. Prefer retaining closed accounts over
-deleting financial history.
+**Implemented decisions:** Account names are editable. Closure requires
+a 5–500 character reason and a zero balance; closure is permanent, and
+closed accounts remain available as historical records. Account detail
+includes activity and statement export.
 
 **Acceptance criteria:** - Users manage multiple accounts in one area. -
 Only owned accounts are visible/actionable. - Details match backend
@@ -419,8 +416,7 @@ flows, API additions if needed, tests, navigation updates.
 
 ## Feature 7 --- Spending Analytics & Financial Insights
 
-**Status:** Planned. Exact metrics and definitions must be agreed before
-implementation.
+**Status:** Completed and merged to `main`.
 
 **Purpose:** Help users understand financial activity through accurate
 summaries, trends, and visual reports.
@@ -431,17 +427,16 @@ Trends can be viewed by week/month. - User can inspect underlying
 transactions behind an aggregate. - Empty periods are represented
 honestly.
 
-**Candidate metrics (proposed, not frozen):** - Deposits/inflows. -
-Withdrawals/outflows. - Net movement. - Transfers shown separately, not
-misclassified as income or spending. - Period-over-period comparison. -
-Transaction-type distribution. - Largest transactions. - Account-level
-balance trends only if reliable historical data can be derived.
+**Implemented metrics:** Money-in, money-out, net movement,
+period-over-period comparison, transaction-type distribution, largest
+transactions, and weekly/monthly trends. Transfers are reported
+separately, not misclassified as income or spending. No historical
+account-balance trend is inferred from current balances.
 
-**Rules to settle:** - Define income vs spending vs internal transfer. -
-Reversals must affect net results consistently; original and
-compensating effects should net correctly. - Define timezone and date
-boundaries. - Do not sum different currencies without a disclosed
-conversion policy. - Use exact decimal arithmetic.
+**Implemented rules:** Analytics use `Asia/Kolkata` calendar boundaries,
+exact decimal arithmetic, and separate totals per currency. Reversals
+affect the period in which they are posted; transfers do not affect
+money-in/out or net movement.
 
 **Acceptance criteria:** - Metrics match independently calculated test
 fixtures. - Transfers are not double-counted as income/expense. -
@@ -455,7 +450,14 @@ drill-down links, calculation documentation and tests.
 
 ## Feature 8 --- Redis Caching
 
-**Status:** Planned.
+**Status:** Completed locally on
+`Feature-8/caching-background-jobs-observability`; this branch combines
+Features 8, 9, and 10 for one review.
+
+**Implemented:** Versioned, user- and query-scoped analytics cache keys;
+Decimal-safe serialization; bounded TTL; invalidation after successful
+account and transaction writes; and PostgreSQL fallback when Redis is
+unavailable. PostgreSQL remains the source of truth.
 
 **Purpose:** Reduce repeated database work and improve selected read
 performance without compromising financial correctness or leaking
@@ -467,8 +469,8 @@ parameters. - Relevant writes invalidate or refresh affected keys. -
 PostgreSQL remains source of truth. - Redis outage falls back to
 PostgreSQL for critical flows.
 
-**Candidate cache targets:** Dashboard summaries, analytics, account
-list/detail read models, and reference data --- only after measurement.
+**Implemented cache target:** Selected analytics responses. Other
+candidate targets remain out of scope until measured and justified.
 
 **Requirements:** - Define key naming/versioning and TTLs. - Scope
 private keys by user. - Invalidate after successful database commit. -
@@ -488,7 +490,14 @@ endpoint integration, tests, performance comparison.
 
 ## Feature 9 --- Celery Background Processing
 
-**Status:** Planned.
+**Status:** Completed locally with Features 8 and 10 on
+`Feature-8/caching-background-jobs-observability`.
+
+**Implemented:** Durable PostgreSQL statement-export jobs with
+idempotent submission and scoped status/list/download APIs; Celery
+worker and scheduler; bounded retries and recovery; shared artifact
+storage; and seven-day PDF retention. The existing synchronous statement
+route remains available.
 
 **Purpose:** Move long-running, retryable, or scheduled work out of
 synchronous API requests.
@@ -519,7 +528,14 @@ API/model if needed, Compose worker service, tests and runbook.
 
 ## Feature 10 --- Monitoring & Observability
 
-**Status:** Planned.
+**Status:** Completed locally with Features 8 and 9 on
+`Feature-8/caching-background-jobs-observability`.
+
+**Implemented:** Request IDs and structured logs, sanitized validation
+and internal-error responses, liveness and dependency readiness checks,
+Prometheus metrics, and optional bearer-token protection for `/metrics`.
+Metrics remain disabled when no token is configured; configured tokens
+must be at least 32 characters.
 
 **Purpose:** Make application health and failures diagnosable across
 API, database, Redis, and background workers.
@@ -546,6 +562,26 @@ Monitoring endpoints are not publicly exposed without protection.
 **Deliverables:** Logging conventions/middleware, health checks,
 metrics, dashboards as selected, worker monitoring, troubleshooting
 runbook.
+
+### Feature 8–10 verification
+
+- Backend: 149 tests passed; total coverage 90.63% (90% minimum).
+- Ruff and Mypy passed; Mypy reported no issues in 59 source files.
+- Frontend: 10 tests passed; ESLint and production Vite build passed.
+- Docker Compose configuration validated. Test database is at Alembic
+  revision `2482b924aa4c`; `alembic check` found no new operations.
+- Live API/worker verification covered readiness, queued-to-completed
+  export, idempotent resubmission, listing, PDF download, and metrics
+  disabled by default. A browser walkthrough also completed registration,
+  sign-in, account creation, export generation, and the download action.
+- The generated PDF was verified in the isolated test environment; the
+  temporary browser-test user, account, job, and artifact were removed.
+- An eight-request local analytics comparison measured 32.76 ms uncached
+  median versus 14.45 ms cached median (55.9% lower). This is an
+  indicative result from an empty synthetic user on the isolated test DB,
+  not a production benchmark.
+- These Feature 8 changes are not committed, pushed, or merged.
+- GitHub Actions CI has not been run; these are local verification results.
 
 ## Feature 11 --- AI Financial Assistant
 
@@ -781,22 +817,19 @@ A feature is complete only when all applicable conditions are met:
 
 # 7. Current development handoff
 
-Latest state confirmed in the development conversation when this
-document was created:
+Latest state verified on 16 December 2026:
 
 -   Repository: `D:\Switch-Resume-Projects\FinLedger`
--   Branch: `Feature-5/ledger-reliability-and-reversals`
--   Working tree: clean at the start of Feature 5.
--   Alembic current: `d834d5f7a543`.
--   Alembic heads: `d834d5f7a543` (single head).
--   Feature 4 backend historical checks: 105 tests passed, 91.37%
-    coverage, Ruff clean, Mypy clean.
--   Feature 5 implementation had not yet begun.
--   Immediate next step: inspect migration `38a1f4ed7458`, then design
-    the Phase 1 migration on top of `d834d5f7a543`.
+-   Branch: `Feature-8/caching-background-jobs-observability`.
+-   Features 5–7 are present in the merged `main` history.
+-   Feature 8–10 implementation is local and uncommitted; no push, PR,
+    or merge has been performed.
+-   Test database Alembic current and heads: `2482b924aa4c` (single
+    head); `alembic check` reports no pending operations.
+-   Verification results are recorded in the Feature 8–10 section above.
 
-Re-run `git status`, `alembic current`, and `alembic heads` before
-changing code if the repository has moved on.
+The next step is user review and, if accepted, commit/push/PR. Do not
+start Feature 11 until this combined feature is accepted.
 
 ------------------------------------------------------------------------
 
@@ -832,7 +865,7 @@ changing code if the repository has moved on.
   Posted correction       Compensating reversal,    Feature 5 design
                           not mutation              
 
-  Cache authority         PostgreSQL remains source Feature 8 principle
+  Cache authority         PostgreSQL remains source Implemented
                           of truth                  
 
   AI financial actions    Read-only by default; no  Feature 11 principle
@@ -842,7 +875,9 @@ changing code if the repository has moved on.
 
   AI provider/model       To select in Feature 11   Open
 
-  Analytics definitions   Finalize before Feature 7 Open
+  Analytics definitions   Currency-separated totals, Implemented
+                          transfers separate, reversals
+                          posted in their own period
 
   Reversal                Finalize before Feature 5 Open
   authorization/funds     Phase 2                   
@@ -856,7 +891,7 @@ question into a fixed requirement.
 
 # 9. Scope discipline
 
--   Do not start Feature 6 until Feature 5 is accepted.
+-   Do not start the next feature until the current feature is accepted.
 -   Stabilize transaction/reversal semantics before analytics.
 -   Define cacheability and invalidation before caching.
 -   Use Celery only for work that benefits from asynchronous execution.

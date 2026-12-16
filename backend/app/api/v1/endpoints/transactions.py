@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_user
+from app.core.cache import AnalyticsCache, RedisClient
 from app.db.session import get_db
 from app.models.journal_transaction import JournalTransaction
 from app.models.user import User
@@ -123,21 +124,25 @@ async def deposit(
     payload: DepositRequest,
     session: DbSession,
     current_user: CurrentUser,
+    redis: RedisClient,
     idempotency_key: Annotated[
         str | None,
         Header(alias="Idempotency-Key", min_length=1, max_length=64),
     ] = None,
 ) -> JournalTransaction:
+    user_id = current_user.id
     try:
-        return await LedgerService.deposit(
+        transaction = await LedgerService.deposit(
             session,
-            user_id=current_user.id,
+            user_id=user_id,
             account_id=payload.account_id,
             amount=payload.amount,
             description=payload.description,
             idempotency_key=idempotency_key,
             request_fingerprint=create_request_fingerprint("deposit", payload),
         )
+        await AnalyticsCache.invalidate_user(redis, user_id)
+        return transaction
     except LedgerError as exc:
         handle_ledger_error(exc)
 
@@ -151,15 +156,17 @@ async def withdrawal(
     payload: WithdrawalRequest,
     session: DbSession,
     current_user: CurrentUser,
+    redis: RedisClient,
     idempotency_key: Annotated[
         str | None,
         Header(alias="Idempotency-Key", min_length=1, max_length=64),
     ] = None,
 ) -> JournalTransaction:
+    user_id = current_user.id
     try:
-        return await LedgerService.withdrawal(
+        transaction = await LedgerService.withdrawal(
             session,
-            user_id=current_user.id,
+            user_id=user_id,
             account_id=payload.account_id,
             amount=payload.amount,
             description=payload.description,
@@ -168,6 +175,8 @@ async def withdrawal(
                 "withdrawal", payload
             ),
         )
+        await AnalyticsCache.invalidate_user(redis, user_id)
+        return transaction
     except LedgerError as exc:
         handle_ledger_error(exc)
 
@@ -181,15 +190,17 @@ async def transfer(
     payload: TransferRequest,
     session: DbSession,
     current_user: CurrentUser,
+    redis: RedisClient,
     idempotency_key: Annotated[
         str | None,
         Header(alias="Idempotency-Key", min_length=1, max_length=64),
     ] = None,
 ) -> JournalTransaction:
+    user_id = current_user.id
     try:
-        return await LedgerService.transfer(
+        transaction = await LedgerService.transfer(
             session,
-            user_id=current_user.id,
+            user_id=user_id,
             source_account_id=payload.source_account_id,
             destination_account_id=payload.destination_account_id,
             amount=payload.amount,
@@ -197,6 +208,8 @@ async def transfer(
             idempotency_key=idempotency_key,
             request_fingerprint=create_request_fingerprint("transfer", payload),
         )
+        await AnalyticsCache.invalidate_user(redis, user_id)
+        return transaction
     except LedgerError as exc:
         handle_ledger_error(exc)
 
@@ -210,22 +223,26 @@ async def reverse_transaction(
     transaction_id: uuid.UUID,
     db: DbSession,
     current_user: CurrentUser,
+    redis: RedisClient,
     idempotency_key: Annotated[
         str | None,
         Header(alias="Idempotency-Key", min_length=1, max_length=64),
     ] = None,
 ) -> JournalTransaction:
+    user_id = current_user.id
     request_fingerprint = hashlib.sha256(
         f"reverse:{transaction_id}".encode()
     ).hexdigest()
     try:
-        return await LedgerService.reverse_transaction(
+        transaction = await LedgerService.reverse_transaction(
             db,
-            user_id=current_user.id,
+            user_id=user_id,
             transaction_id=transaction_id,
             idempotency_key=idempotency_key,
             request_fingerprint=request_fingerprint,
         )
+        await AnalyticsCache.invalidate_user(redis, user_id)
+        return transaction
     except LedgerError as exc:
         handle_ledger_error(exc)
 

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_user
+from app.core.cache import RedisClient
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.analytics import AnalyticsResponse
@@ -23,6 +24,7 @@ async def get_analytics_overview(
     session: DbSession,
     current_user: CurrentUser,
     response: Response,
+    redis: RedisClient,
     account_id: Annotated[UUID | None, Query()] = None,
     date_from: Annotated[date | None, Query()] = None,
     date_to: Annotated[date | None, Query()] = None,
@@ -48,6 +50,7 @@ async def get_analytics_overview(
             date_from=date_from,
             date_to=date_to,
             interval=interval,
+            redis=redis,
         )
     except AccountNotFoundError as exc:
         raise HTTPException(
