@@ -10,3 +10,4 @@ faker
 # Code quality and static analysis
 ruff
 mypy
+types-reportlab

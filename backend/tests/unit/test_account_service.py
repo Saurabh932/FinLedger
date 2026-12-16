@@ -1,5 +1,5 @@
-
 import uuid
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
@@ -44,6 +44,9 @@ async def create_test_account(
     )
     account.status = status
     account.balance = balance
+    if status == "closed":
+        account.closed_at = datetime.now(UTC)
+        account.closure_reason = "Closed for a unit test"
     await session.flush()
     return account
 
@@ -87,9 +90,7 @@ async def test_get_accounts_excludes_closed_accounts(db_session: AsyncSession):
     user = await create_test_user(db_session)
 
     await create_test_account(db_session, user.id)
-    await create_test_account(
-        db_session, user.id, status="closed"
-    )
+    await create_test_account(db_session, user.id, status="closed")
 
     accounts = await AccountService.get_accounts(
         db_session,
@@ -133,9 +134,7 @@ async def test_update_account_successfully(db_session: AsyncSession):
 @pytest.mark.asyncio
 async def test_update_closed_account_is_rejected(db_session: AsyncSession):
     user = await create_test_user(db_session)
-    account = await create_test_account(
-        db_session, user.id, status="closed"
-    )
+    account = await create_test_account(db_session, user.id, status="closed")
 
     with pytest.raises(AccountAlreadyClosedError):
         await AccountService.update_account(
@@ -155,9 +154,12 @@ async def test_close_account_successfully(db_session: AsyncSession):
         db_session,
         user.id,
         account.id,
+        "Closing for a unit test",
     )
 
     assert closed_account.status == "closed"
+    assert closed_account.closure_reason == "Closing for a unit test"
+    assert closed_account.closed_at is not None
 
 
 @pytest.mark.asyncio
@@ -176,6 +178,7 @@ async def test_close_account_with_nonzero_balance_is_rejected(
             db_session,
             user.id,
             account.id,
+            "Closing for a unit test",
         )
 
 
@@ -184,13 +187,12 @@ async def test_close_already_closed_account_is_rejected(
     db_session: AsyncSession,
 ):
     user = await create_test_user(db_session)
-    account = await create_test_account(
-        db_session, user.id, status="closed"
-    )
+    account = await create_test_account(db_session, user.id, status="closed")
 
     with pytest.raises(AccountAlreadyClosedError):
         await AccountService.close_account(
             db_session,
             user.id,
             account.id,
+            "Closing for a unit test",
         )

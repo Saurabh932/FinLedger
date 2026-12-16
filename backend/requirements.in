@@ -1,6 +1,7 @@
 # Web Framework
 fastapi
 uvicorn[standard]
+reportlab
 
 # Configuration and validation
 pydantic-settings

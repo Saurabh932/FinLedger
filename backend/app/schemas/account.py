@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 AccountType = Literal["savings", "current"]
-AccountStatus = Literal["active", 'closed']
+AccountStatus = Literal["active", "closed"]
 
 
 class AccountCreate(BaseModel):
@@ -28,7 +28,7 @@ class AccountUpdate(BaseModel):
 
     @field_validator("account_name")
     @classmethod
-    def normailze_account_name(cls, value:str | None) -> str | None:
+    def normailze_account_name(cls, value: str | None) -> str | None:
         if value is None:
             return None
 
@@ -54,3 +54,20 @@ class AccountResponse(BaseModel):
     status: AccountStatus
     created_at: datetime
     updated_at: datetime
+    closed_at: datetime | None = None
+    closure_reason: str | None = None
+
+
+class AccountCloseRequest(BaseModel):
+    reason: str = Field(min_length=5, max_length=500)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def normalize_reason(cls, value: object) -> str:
+        if not isinstance(value, str):
+            raise ValueError("A closure reason is required")  # noqa: TRY004
+
+        value = value.strip()
+        if not 5 <= len(value) <= 500:
+            raise ValueError("Closure reason must be 5 to 500 characters")
+        return value

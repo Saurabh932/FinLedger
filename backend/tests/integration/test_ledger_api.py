@@ -1,4 +1,3 @@
-
 import asyncio
 import uuid
 from decimal import Decimal
@@ -47,17 +46,13 @@ async def create_account(client: AsyncClient, headers: dict) -> str:
 
 
 async def get_account(db_session, account_id: str) -> Account:
-    result = await db_session.execute(
-        select(Account).where(Account.id == account_id)
-    )
+    result = await db_session.execute(select(Account).where(Account.id == account_id))
     return result.scalar_one()
 
 
 async def get_transaction_entries(db_session, transaction_id: str):
     result = await db_session.execute(
-        select(LedgerEntry).where(
-            LedgerEntry.transaction_id == transaction_id
-        )
+        select(LedgerEntry).where(LedgerEntry.transaction_id == transaction_id)
     )
     return list(result.scalars().all())
 
@@ -135,13 +130,11 @@ async def test_deposit_creates_balanced_journal_entries(
     assert_balanced_entries(entries)
 
     assert any(
-        entry.entry_type == "debit"
-        and entry.amount == Decimal("1000.00")
+        entry.entry_type == "debit" and entry.amount == Decimal("1000.00")
         for entry in entries
     )
     assert any(
-        entry.entry_type == "credit"
-        and entry.amount == Decimal("1000.00")
+        entry.entry_type == "credit" and entry.amount == Decimal("1000.00")
         for entry in entries
     )
 
@@ -193,13 +186,11 @@ async def test_withdrawal_creates_balanced_journal_entries(
     assert_balanced_entries(entries)
 
     assert any(
-        entry.entry_type == "debit"
-        and entry.amount == Decimal("400.00")
+        entry.entry_type == "debit" and entry.amount == Decimal("400.00")
         for entry in entries
     )
     assert any(
-        entry.entry_type == "credit"
-        and entry.amount == Decimal("400.00")
+        entry.entry_type == "credit" and entry.amount == Decimal("400.00")
         for entry in entries
     )
 
@@ -260,13 +251,11 @@ async def test_transfer_updates_both_accounts_and_creates_balanced_entries(
     assert_balanced_entries(entries)
 
     assert any(
-        entry.entry_type == "debit"
-        and entry.amount == Decimal("500.00")
+        entry.entry_type == "debit" and entry.amount == Decimal("500.00")
         for entry in entries
     )
     assert any(
-        entry.entry_type == "credit"
-        and entry.amount == Decimal("500.00")
+        entry.entry_type == "credit" and entry.amount == Decimal("500.00")
         for entry in entries
     )
 
@@ -375,9 +364,7 @@ async def test_repeated_idempotency_key_does_not_duplicate_deposit(
     result = await db_session.execute(
         select(func.count())
         .select_from(JournalTransaction)
-        .where(
-            JournalTransaction.idempotency_key == "deposit-retry-001"
-        )
+        .where(JournalTransaction.idempotency_key == "deposit-retry-001")
     )
     assert result.scalar_one() == 1
 
@@ -810,7 +797,6 @@ async def test_reusing_idempotency_key_with_different_payload_returns_conflict(
     assert account.balance == Decimal("250.00")
 
 
-
 @pytest.mark.asyncio
 async def test_transaction_history_returns_only_current_users_transactions(
     client: AsyncClient,
@@ -965,10 +951,7 @@ async def test_transaction_history_supports_search_amount_and_pagination(
 
     assert search_response.status_code == 200
     assert search_response.json()["total"] == 1
-    assert (
-        search_response.json()["items"][0]["id"]
-        == second_deposit.json()["id"]
-    )
+    assert search_response.json()["items"][0]["id"] == second_deposit.json()["id"]
 
     amount_response = await client.get(
         "/api/v1/transactions/history",
@@ -981,9 +964,7 @@ async def test_transaction_history_supports_search_amount_and_pagination(
 
     assert amount_response.status_code == 200
     assert amount_response.json()["total"] == 1
-    assert Decimal(
-        amount_response.json()["items"][0]["amount"]
-    ) == Decimal("500.00")
+    assert Decimal(amount_response.json()["items"][0]["amount"]) == Decimal("500.00")
 
     pagination_response = await client.get(
         "/api/v1/transactions/history",
@@ -1150,8 +1131,7 @@ async def test_transaction_detail_shows_withdrawal_and_transfer_entries(
     transfer_data = transfer_detail.json()
     assert Decimal(transfer_data["amount"]) == Decimal("250.00")
     assert {
-        entry["account_id"]: entry["entry_type"]
-        for entry in transfer_data["entries"]
+        entry["account_id"]: entry["entry_type"] for entry in transfer_data["entries"]
     } == {
         source_account_id: "debit",
         destination_account_id: "credit",
@@ -1205,7 +1185,6 @@ async def test_transaction_history_rejects_invalid_amount_range(
     )
 
     assert response.status_code == 400
-
 
 
 @pytest.mark.asyncio
@@ -1262,8 +1241,6 @@ async def test_same_user_transfer_appears_once_in_history(
     ]
 
     assert len(transfer_transactions) == 1
-
-
 
 
 @pytest.mark.asyncio
@@ -1342,7 +1319,6 @@ async def test_transfer_between_different_users_is_visible_to_both(
     assert entries_b[0]["account_id"] == destination_account_id
 
 
-
 @pytest.mark.asyncio
 async def test_deposit_into_closed_account_is_rejected(
     client: AsyncClient,
@@ -1355,6 +1331,7 @@ async def test_deposit_into_closed_account_is_rejected(
     close_response = await client.patch(
         f"/api/v1/accounts/{account_id}/close",
         headers=headers,
+        json={"reason": "Closing for a ledger test"},
     )
     assert close_response.status_code == 200
 
@@ -1377,8 +1354,6 @@ async def test_deposit_into_closed_account_is_rejected(
     )
     assert history_response.status_code == 200
     assert history_response.json()["total"] == 0
-
-
 
 
 @pytest.mark.asyncio
@@ -1415,6 +1390,7 @@ async def test_withdrawal_from_closed_account_is_rejected(
     close_response = await client.patch(
         f"/api/v1/accounts/{account_id}/close",
         headers=headers,
+        json={"reason": "Closing for a ledger test"},
     )
     assert close_response.status_code == 200
 
@@ -1437,7 +1413,6 @@ async def test_withdrawal_from_closed_account_is_rejected(
     )
     assert history_response.status_code == 200
     assert history_response.json()["total"] == 2
-
 
 
 @pytest.mark.asyncio
@@ -1463,6 +1438,7 @@ async def test_transfer_to_closed_account_is_rejected(
     close_response = await client.patch(
         f"/api/v1/accounts/{destination_account_id}/close",
         headers=headers,
+        json={"reason": "Closing for a ledger test"},
     )
     assert close_response.status_code == 200
 
@@ -1483,8 +1459,6 @@ async def test_transfer_to_closed_account_is_rejected(
 
     assert source.balance == Decimal("1000.00")
     assert destination.balance == Decimal("0.00")
-
-
 
 
 @pytest.mark.asyncio
@@ -1551,7 +1525,6 @@ async def test_transaction_endpoint_requires_authentication(
     assert response.status_code == 401
 
 
-
 @pytest.mark.asyncio
 async def test_transfer_with_insufficient_funds_changes_nothing(
     client: AsyncClient,
@@ -1593,7 +1566,6 @@ async def test_transfer_with_insufficient_funds_changes_nothing(
 
     # Only the original deposit should exist.
     assert history.json()["total"] == 1
-
 
 
 @pytest.mark.asyncio
@@ -1643,9 +1615,7 @@ async def test_cross_user_transfer_requires_sender_to_own_source_account(
     assert unauthorized_source_response.status_code == 404
 
     source_after_rejected_transfer = await get_account(db_session, source_id)
-    destination_after_rejected_transfer = await get_account(
-        db_session, destination_id
-    )
+    destination_after_rejected_transfer = await get_account(db_session, destination_id)
     assert source_after_rejected_transfer.balance == Decimal("700.00")
     assert destination_after_rejected_transfer.balance == Decimal("300.00")
 
@@ -1662,7 +1632,6 @@ async def test_cross_user_transfer_requires_sender_to_own_source_account(
     assert history_b.json()["total"] == 1
 
 
-
 @pytest.mark.asyncio
 async def test_transfer_from_closed_account_is_rejected(
     client: AsyncClient,
@@ -1676,6 +1645,7 @@ async def test_transfer_from_closed_account_is_rejected(
     close_response = await client.patch(
         f"/api/v1/accounts/{source_id}/close",
         headers=headers,
+        json={"reason": "Closing for a ledger test"},
     )
     assert close_response.status_code == 200
 
@@ -1702,8 +1672,6 @@ async def test_transfer_from_closed_account_is_rejected(
         headers=headers,
     )
     assert history.json()["total"] == 0
-
-
 
 
 # ============================================================
@@ -1777,16 +1745,25 @@ async def test_invalid_transfer_amounts_are_rejected(
 @pytest.mark.parametrize(
     ("method", "path", "payload"),
     [
-        ("POST", "/api/v1/transactions/deposit",
-         {"account_id": str(uuid.uuid4()), "amount": "100.00"}),
-        ("POST", "/api/v1/transactions/withdrawal",
-         {"account_id": str(uuid.uuid4()), "amount": "100.00"}),
-        ("POST", "/api/v1/transactions/transfer",
-         {
-             "source_account_id": str(uuid.uuid4()),
-             "destination_account_id": str(uuid.uuid4()),
-             "amount": "100.00",
-         }),
+        (
+            "POST",
+            "/api/v1/transactions/deposit",
+            {"account_id": str(uuid.uuid4()), "amount": "100.00"},
+        ),
+        (
+            "POST",
+            "/api/v1/transactions/withdrawal",
+            {"account_id": str(uuid.uuid4()), "amount": "100.00"},
+        ),
+        (
+            "POST",
+            "/api/v1/transactions/transfer",
+            {
+                "source_account_id": str(uuid.uuid4()),
+                "destination_account_id": str(uuid.uuid4()),
+                "amount": "100.00",
+            },
+        ),
         ("GET", "/api/v1/transactions/history", None),
         ("GET", "/api/v1/transactions/summary", None),
         ("GET", f"/api/v1/transactions/{uuid.uuid4()}", None),
@@ -2015,9 +1992,7 @@ async def test_deposit_rolls_back_when_posting_fails(
     )
     assert result.scalar_one() == 0
 
-    result = await db_session.execute(
-        select(func.count()).select_from(LedgerEntry)
-    )
+    result = await db_session.execute(select(func.count()).select_from(LedgerEntry))
     assert result.scalar_one() == 0
 
 
@@ -2160,8 +2135,7 @@ async def test_concurrent_identical_deposits_are_idempotent(
             .select_from(JournalTransaction)
             .where(
                 JournalTransaction.created_by == user.id,
-                JournalTransaction.idempotency_key
-                == "concurrent-deposit-001",
+                JournalTransaction.idempotency_key == "concurrent-deposit-001",
             )
         )
         assert result.scalar_one() == 1

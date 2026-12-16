@@ -4,7 +4,7 @@ import { LayoutDashboard, Wallet, ArrowLeftRight, Landmark } from 'lucide-react'
 
 const navigation = [
   { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
-  { label: 'Accounts', path: '/accounts', icon: Wallet, disabled: true },
+  { label: 'Accounts', path: '/accounts', icon: Wallet },
   { label: 'Transactions', path: '/transactions', icon: ArrowLeftRight },
 ]
 
