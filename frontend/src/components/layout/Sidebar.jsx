@@ -1,11 +1,18 @@
 
 import { NavLink } from 'react-router-dom'
-import { LayoutDashboard, Wallet, ArrowLeftRight, Landmark } from 'lucide-react'
+import {
+  LayoutDashboard,
+  Wallet,
+  ArrowLeftRight,
+  Landmark,
+  ChartNoAxesCombined,
+} from 'lucide-react'
 
 const navigation = [
   { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
   { label: 'Accounts', path: '/accounts', icon: Wallet },
   { label: 'Transactions', path: '/transactions', icon: ArrowLeftRight },
+  { label: 'Analytics', path: '/analytics', icon: ChartNoAxesCombined },
 ]
 
 export default function Sidebar() {

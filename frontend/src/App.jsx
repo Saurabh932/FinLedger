@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import Register from './pages/Register'
 import Login from './pages/Login'
@@ -6,6 +7,8 @@ import ProtectedRoute from './components/ProtectedRoute'
 import Transactions from './pages/Transactions'
 import Accounts from './pages/Accounts'
 import AccountDetails from './pages/AccountDetails'
+
+const Analytics = lazy(() => import('./pages/Analytics'))
 
 // function LoginPlaceholder() {
 //   return (
@@ -28,6 +31,20 @@ function App() {
       <Route element={<ProtectedRoute />}>
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/transactions" element={<Transactions />} />
+        <Route
+          path="/analytics"
+          element={
+            <Suspense
+              fallback={
+                <div role="status" className="p-8 text-sm text-[#77736F]">
+                  Loading analytics...
+                </div>
+              }
+            >
+              <Analytics />
+            </Suspense>
+          }
+        />
         <Route path="/accounts" element={<Accounts />} />
         <Route path="/accounts/:accountId" element={<AccountDetails />} />
       </Route>
