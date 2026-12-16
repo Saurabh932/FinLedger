@@ -36,6 +36,12 @@ class Account(Base):
             name="ck_accounts_balance_non_negative"
         ),
 
+        CheckConstraint(
+            "(status = 'active' AND closed_at IS NULL AND closure_reason IS NULL) OR "
+            "(status = 'closed' AND closed_at IS NOT NULL AND closure_reason IS NOT NULL)",
+            name="ck_accounts_closure_audit",
+        ),
+
         Index("ix_accounts_user_id", "user_id")
     )
 
@@ -100,4 +106,14 @@ class Account(Base):
         server_default=func.now(),
         onupdate=func.now(),
         nullable=False,
+    )
+
+    closed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True
+    )
+
+    closure_reason: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True
     )
